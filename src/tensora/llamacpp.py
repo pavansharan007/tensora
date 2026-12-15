@@ -15,12 +15,15 @@ def locate_server(value=None):
     return found
 
 
-def command(model, server=None, backend="auto", threads=None, context=8192, host="127.0.0.1", port=8080):
+def command(model, server=None, backend="auto", threads=None, context=8192, host="127.0.0.1", port=8080,
+            *, threads_batch=None):
     model = Path(model).resolve()
     if not model.is_file():
         raise ValueError(f"Model does not exist: {model}")
     if context < 1 or not 1 <= port <= 65535 or (threads is not None and threads < 1):
         raise ValueError("Context and threads must be positive and port must be 1–65535")
+    if threads_batch is not None and threads_batch < 1:
+        raise ValueError("Prompt-processing threads must be positive")
     args = [locate_server(server), "-m", str(model), "-c", str(context),
             "--host", host, "--port", str(port)]
     if backend == "cpu":
@@ -29,6 +32,8 @@ def command(model, server=None, backend="auto", threads=None, context=8192, host
         raise ValueError("Backend must be auto or cpu")
     if threads is not None:
         args += ["-t", str(threads)]
+    if threads_batch is not None:
+        args += ["-tb", str(threads_batch)]
     return args
 
 

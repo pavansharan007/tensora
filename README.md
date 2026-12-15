@@ -64,6 +64,23 @@ Calibration measures decode at zero initial context. Long prompts, concurrent
 requests and end-to-end chat latency can favor different settings. Profiles
 select the worker settings used by normal and adaptive serving.
 
+### Prompt-processing threads
+
+Tune prompt processing independently of generation on CPU:
+
+```bash
+tensora optimize model.gguf --threads 8 --threads-batch "8,10" --context 8192
+tensora serve model.gguf --backend cpu --threads 8 --threads-batch 10 --context 8192
+```
+
+This opt-in calibration runs a streamed edit prompt with Flash Attention on and
+compares time to first generated content, total latency and decode speed.
+It includes a baseline with the same count for both thread settings and reports
+the fastest median first-content time. Check the sample spread and decode speed
+before applying the result. It leaves saved decode profiles untouched. In
+`plan` and `serve`, `--threads-batch` can also override prompt processing while
+using the device and generation threads from a saved profile.
+
 ## Adaptive serving (opt-in)
 
 Use a recent llama.cpp build with speculative decoding support. These examples
