@@ -28,3 +28,11 @@ llama.cpp build, prompts, repetitions and end-to-end latency.
 5. Review the distributions and create a release tag and notes when ready.
 
 Publishing to a package index or GitHub requires maintainer authorization.
+
+## PyPI publishing
+
+Configure a PyPI Trusted Publisher for GitHub owner `pavansharan007`,
+repository `tensora`, workflow `publish.yml` and environment `pypi`.
+For a new project, use the pending publisher form in PyPI account settings.
+The Publish to PyPI workflow publishes on a new GitHub release, or can be
+dispatched manually with an existing version tag.
