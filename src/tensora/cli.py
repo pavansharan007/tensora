@@ -1,0 +1,106 @@
+"""Tensora command-line interface."""
+import argparse
+from pathlib import Path
+import json
+import subprocess
+import sys
+from .gguf import inspect_gguf, check_draft
+from .hardware import detect
+from . import llamacpp, calibration
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="tensora", description="Local GGUF runtime manager")
+    subs = parser.add_subparsers(dest="action", required=True)
+    inspect = subs.add_parser("inspect", help="Read GGUF metadata")
+    inspect.add_argument("model")
+    subs.add_parser("hardware", help="Show host CPU and memory")
+    dev = subs.add_parser("devices", help="List llama.cpp devices")
+    dev.add_argument("--server")
+    opt = subs.add_parser("optimize", help="Benchmark a small set of decode configurations")
+    opt.add_argument("model")
+    opt.add_argument("--server")
+    opt.add_argument("--bench")
+    opt.add_argument("--threads", help="Comma-separated CPU thread counts")
+    opt.add_argument("--no-gpu", action="store_true")
+    opt.add_argument("--tokens", type=int, default=32)
+    opt.add_argument("--repetitions", type=int, default=2)
+    opt.add_argument("--profile-dir")
+    for name in ("plan", "serve"):
+        p = subs.add_parser(name, help="Show launch command" if name == "plan" else "Launch llama-server")
+        p.add_argument("model")
+        p.add_argument("--server", help="Path to llama-server")
+        p.add_argument("--backend", choices=("auto", "cpu"))
+        p.add_argument("--threads", type=int)
+        p.add_argument("--context", type=int, default=8192)
+        p.add_argument("--host", default="127.0.0.1")
+        p.add_argument("--port", type=int, default=8080)
+        p.add_argument("--profile-dir")
+        p.add_argument("--adaptive", action="store_true", help="Route requests locally by workload")
+        p.add_argument("--draft", type=Path, help="Local draft GGUF for adaptive code generation")
+        p.add_argument("--no-profile", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        if args.action == "inspect":
+            result = inspect_gguf(args.model)
+        elif args.action == "hardware":
+            result = detect()
+        elif args.action == "devices":
+            print(llamacpp.devices(args.server))
+            return 0
+        elif args.action == "optimize":
+            inspect_gguf(args.model)
+            threads = [int(n) for n in args.threads.split(",")] if args.threads else None
+            path, profile = calibration.optimize(
+                args.model, args.server, args.bench, threads, not args.no_gpu,
+                args.tokens, args.repetitions, args.profile_dir,
+                progress=lambda s: print(s, file=sys.stderr, flush=True))
+            result = {"profile": str(path), "selected": profile["selected"],
+                      "results": profile["results"], "failures": profile["failures"]}
+        else:
+            inspect_gguf(args.model)
+            config = None
+            # Explicit settings always take precedence over a saved calibration.
+            if not args.no_profile and args.backend is None and args.threads is None:
+                try:
+                    config = calibration.load_profile(args.model, args.server, args.profile_dir)
+                except (OSError, ValueError, subprocess.SubprocessError) as exc:
+                    print(f"Profile lookup unavailable: {exc}", file=sys.stderr)
+            cmd = llamacpp.command(args.model, args.server, args.backend or "auto", args.threads,
+                                   args.context, args.host, args.port)
+            if config:
+                cmd += ["--device", config["device"], "-ngl", str(config["gpu_layers"]),
+                        "-t", str(config["threads"]), "-fa", config["flash"], "-np", "1"]
+            if args.draft and not args.adaptive:
+                raise ValueError("--draft requires --adaptive")
+            if args.adaptive:
+                if args.host != "127.0.0.1":
+                    raise ValueError("Adaptive mode requires --host 127.0.0.1")
+                if args.draft:
+                    check_draft(args.model, args.draft)
+                if not config:
+                    cmd.extend(["-np", "1"])
+                cmd.extend(["-a", "tensora-local"])
+                key = {"model": calibration.stamp(args.model), "host": detect(),
+                       "server": calibration.stamp(cmd[0]), "args": cmd[cmd.index("--port")+2:],
+                       "context": args.context, "draft": calibration.stamp(args.draft) if args.draft else None}
+                state = calibration.profile_path(key, args.profile_dir).with_suffix(".adaptive.json")
+                if args.action == "serve":
+                    from .gateway import serve
+                    return serve(cmd, args.draft, state, args.port)
+                print(json.dumps({"base_worker": cmd, "adaptive_state": str(state),
+                                  "draft": str(args.draft) if args.draft else None,
+                                  "profile_applied": bool(config)}, indent=2))
+                return 0
+            if args.action == "serve":
+                return subprocess.call(cmd)
+            result = {"argv": cmd, "profile_applied": bool(config)}
+        print(json.dumps(result, indent=2, ensure_ascii=True))
+        return 0
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print(f"tensora: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

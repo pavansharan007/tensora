@@ -1,0 +1,6 @@
+include LICENSE README.md CHANGELOG.md CONTRIBUTING.md SECURITY.md
+recursive-include tests *.py
+prune .tensora-local
+prune build
+prune dist
+global-exclude *.py[cod] *.gguf *.gguf.part
