@@ -1,3 +1,4 @@
+from contextlib import contextmanager
 import json
 import unittest
 from unittest.mock import patch
@@ -49,6 +50,30 @@ class BenchmarkTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "complete response"):
             benchmark.measure(1234, "Prompt", 96)
         conn.close.assert_called_once()
+
+    @patch("tensora.benchmark.detect", return_value={"logical_cpus": 16})
+    @patch("tensora.benchmark.llamacpp.command")
+    def test_batch_calibration_includes_baseline_and_reverses_order(self, command, detect):
+        order = []
+        command.side_effect = lambda *args, **kwargs: [str(kwargs["threads_batch"])]
+
+        @contextmanager
+        def start(args):
+            count = int(args[0])
+            order.append(count)
+            yield count, 3.0
+
+        def sample(port, prompt, tokens):
+            return {"ttft_s": 12.0 if port == 8 else 10.0, "total_s": 14.0, "decode_tps": 8.0}
+
+        with patch.object(benchmark, "server", start), patch.object(benchmark, "measure", sample):
+            report = benchmark.calibrate_batch("model.gguf", None, 8, [10], 8192, 16, 2, lambda _: None)
+
+        self.assertEqual(order, [8, 10, 10, 8])
+        self.assertEqual(report["baseline_threads_batch"], 8)
+        self.assertEqual(report["fastest_threads_batch"], 10)
+        self.assertTrue(all(call.kwargs["threads"] == 8 for call in command.call_args_list))
+
 
 
 if __name__ == "__main__":

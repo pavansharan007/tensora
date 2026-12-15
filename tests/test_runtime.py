@@ -2,6 +2,8 @@ import json
 import os
 from pathlib import Path
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -55,6 +57,33 @@ class RuntimeTests(unittest.TestCase):
                 command(self.model, context=0)
             with self.assertRaises(ValueError):
                 command(self.model, port=65536)
+
+    @patch("tensora.llamacpp.locate_server", return_value="llama-server")
+    @patch("tensora.calibration.load_profile")
+    @patch("builtins.print")
+    def test_plan_applies_batch_threads_with_existing_profile(self, output, profile, locate):
+        profile.return_value = {"device": "none", "gpu_layers": 0, "threads": 8, "flash": "on"}
+        self.assertEqual(main(["plan", str(self.model), "--threads-batch", "10"]), 0)
+        plan = json.loads(output.call_args.args[0])
+        args = plan["argv"]
+        self.assertTrue(plan["profile_applied"])
+        self.assertEqual(args[args.index("-tb") + 1], "10")
+        self.assertEqual(args[args.index("-t") + 1], "8")
+        self.assertEqual(main(["plan", str(self.model), "--threads-batch", "0"]), 1)
+
+    def test_cli_plan_preserves_paths_and_batch_threads(self):
+        model = self.model.with_name("model with spaces.gguf")
+        self.model.rename(model)
+        run = subprocess.run(
+            [sys.executable, "-m", "tensora", "plan", str(model),
+             "--server", sys.executable, "--no-profile", "--backend", "cpu",
+             "--threads", "8", "--threads-batch", "10"],
+            capture_output=True, text=True, timeout=30, check=True,
+        )
+        args = json.loads(run.stdout)["argv"]
+        self.assertEqual(Path(args[args.index("-m") + 1]), model.resolve())
+        self.assertEqual(args[args.index("-t") + 1], "8")
+        self.assertEqual(args[args.index("-tb") + 1], "10")
 
     def test_hardware(self):
         self.assertIn("logical_cpus", detect())

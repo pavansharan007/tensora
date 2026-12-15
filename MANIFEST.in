@@ -4,3 +4,4 @@ prune .tensora-local
 prune build
 prune dist
 global-exclude *.py[cod] *.gguf *.gguf.part
+exclude AGENTS.md PROJECT.md UPDATES.md

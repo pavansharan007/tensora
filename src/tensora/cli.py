@@ -31,11 +31,13 @@ def main(argv=None):
     benchmark.add_argument("--output", type=Path, help="Save JSON to a new file")
     dev = subs.add_parser("devices", help="List llama.cpp devices")
     dev.add_argument("--server")
-    opt = subs.add_parser("optimize", help="Benchmark a small set of decode configurations")
+    opt = subs.add_parser("optimize", help="Calibrate decode speed or prompt-processing threads")
     opt.add_argument("model")
     opt.add_argument("--server")
     opt.add_argument("--bench")
     opt.add_argument("--threads", help="Comma-separated CPU thread counts")
+    opt.add_argument("--threads-batch", help="Compare comma-separated CPU prompt-processing thread counts")
+    opt.add_argument("--context", type=int, help="Context size for prompt-processing calibration (default: 8192)")
     opt.add_argument("--no-gpu", action="store_true")
     opt.add_argument("--tokens", type=int, default=32)
     opt.add_argument("--repetitions", type=int, default=2)
@@ -46,6 +48,7 @@ def main(argv=None):
         p.add_argument("--server", help="Path to llama-server")
         p.add_argument("--backend", choices=("auto", "cpu"))
         p.add_argument("--threads", type=int)
+        p.add_argument("--threads-batch", type=int, help="CPU threads for prompt processing")
         p.add_argument("--context", type=int, default=8192)
         p.add_argument("--host", default="127.0.0.1")
         p.add_argument("--port", type=int, default=8080)
@@ -82,6 +85,22 @@ def main(argv=None):
         elif args.action == "optimize":
             inspect_gguf(args.model)
             threads = [int(n) for n in args.threads.split(",")] if args.threads else None
+            if args.threads_batch is not None:
+                from .benchmark import calibrate_batch
+                if args.bench or args.profile_dir:
+                    raise ValueError("Prompt-processing calibration uses llama-server and does not save a profile")
+                if threads and len(threads) != 1:
+                    raise ValueError("Use one --threads value for prompt-processing calibration")
+                result = calibrate_batch(
+                    args.model, args.server, threads[0] if threads else None,
+                    [int(n) for n in args.threads_batch.split(",")],
+                    8192 if args.context is None else args.context,
+                    args.tokens, args.repetitions,
+                    lambda s: print(s, file=sys.stderr, flush=True))
+                print(json.dumps(result, indent=2))
+                return 0
+            if args.context is not None:
+                raise ValueError("--context requires --threads-batch for optimize")
             path, profile = calibration.optimize(
                 args.model, args.server, args.bench, threads, not args.no_gpu,
                 args.tokens, args.repetitions, args.profile_dir,
@@ -98,7 +117,7 @@ def main(argv=None):
                 except (OSError, ValueError, subprocess.SubprocessError) as exc:
                     print(f"Profile lookup unavailable: {exc}", file=sys.stderr)
             cmd = llamacpp.command(args.model, args.server, args.backend or "auto", args.threads,
-                                   args.context, args.host, args.port)
+                                   args.context, args.host, args.port, threads_batch=args.threads_batch)
             if config:
                 cmd += calibration.launch_options(config) + ["-np", "1"]
             if args.draft and not args.adaptive:

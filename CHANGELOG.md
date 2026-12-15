@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- Add independent prompt-processing threads to planning and serving.
+- Add opt-in CPU prompt-thread calibration with first-content and total latency reports.
+- Verify installed CLI handling of paths with spaces and exclude local project notes from distributions.
+
 ## 0.4.0
 
 - Add `tensora doctor` to check llama.cpp, available devices, and GGUF metadata.

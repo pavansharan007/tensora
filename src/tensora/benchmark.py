@@ -103,6 +103,44 @@ def summarize(samples):
     return result
 
 
+def calibrate_batch(model, executable, threads, batch_counts, context, tokens, repetitions, progress):
+    """Compare CPU prompt processing at a fixed generation thread count."""
+    if not 1 <= repetitions <= 5 or not 8 <= tokens <= 512:
+        raise ValueError("Use 8–512 tokens and 1–5 repetitions")
+    logical_cpus = detect().get("logical_cpus") or 1
+    threads = min(8, logical_cpus) if threads is None else threads
+    counts = list(dict.fromkeys([threads, *batch_counts]))
+    if any(not 1 <= count <= logical_cpus for count in counts):
+        raise ValueError(f"Thread counts must be between 1 and {logical_cpus}")
+    if len(counts) > 4:
+        raise ValueError("Use at most four distinct thread counts including the baseline")
+
+    commands = {
+        count: llamacpp.command(model, executable, backend="cpu", threads=threads,
+                               threads_batch=count, context=context, port=1)
+        + ["-a", "tensora-local", "-np", "1", "-fa", "on"]
+        for count in counts
+    }
+    samples = {count: [] for count in counts}
+    # The edit prompt includes source code, giving each run measurable prefill work.
+    # Reverse order every other round to reduce order bias.
+    for round_index in range(repetitions):
+        for count in counts if round_index % 2 == 0 else reversed(counts):
+            progress(f"Measuring {threads} generation / {count} prompt-processing threads")
+            with server(commands[count]) as (port, startup):
+                sample = measure(port, PROMPTS["edit"], tokens)
+            samples[count].append({"model_startup_s": startup, **sample})
+    results = [
+        {"threads_batch": count, "samples": samples[count], **summarize(samples[count])}
+        for count in counts
+    ]
+    return {"metric": "median time to first generated content", "workload": "edit",
+            "context": context, "token_limit": tokens, "threads": threads,
+            "baseline_threads_batch": threads,
+            "fastest_threads_batch": min(results, key=lambda r: r["median_ttft_s"])["threads_batch"],
+            "results": results}
+
+
 def run(model, executable, context, profile_dir, draft, workload, tokens, repetitions, progress):
     if not 1 <= repetitions <= 5 or not 8 <= tokens <= 512:
         raise ValueError("Use 8–512 tokens and 1–5 repetitions")
