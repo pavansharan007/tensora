@@ -15,6 +15,20 @@ def main(argv=None):
     inspect = subs.add_parser("inspect", help="Read GGUF metadata")
     inspect.add_argument("model")
     subs.add_parser("hardware", help="Show host CPU and memory")
+    doctor = subs.add_parser("doctor", help="Check llama.cpp executables, devices and a local GGUF")
+    doctor.add_argument("model", nargs="?")
+    doctor.add_argument("--server")
+    doctor.add_argument("--bench")
+    benchmark = subs.add_parser("benchmark", help="Compare streamed llama.cpp and Tensora performance")
+    benchmark.add_argument("model")
+    benchmark.add_argument("--server")
+    benchmark.add_argument("--profile-dir")
+    benchmark.add_argument("--draft", type=Path)
+    benchmark.add_argument("--context", type=int, default=4096)
+    benchmark.add_argument("--workload", choices=("all", "chat", "code", "edit"), default="all")
+    benchmark.add_argument("--tokens", type=int, default=128)
+    benchmark.add_argument("--repetitions", type=int, default=2)
+    benchmark.add_argument("--output", type=Path, help="Save JSON to a new file")
     dev = subs.add_parser("devices", help="List llama.cpp devices")
     dev.add_argument("--server")
     opt = subs.add_parser("optimize", help="Benchmark a small set of decode configurations")
@@ -45,6 +59,23 @@ def main(argv=None):
             result = inspect_gguf(args.model)
         elif args.action == "hardware":
             result = detect()
+        elif args.action == "doctor":
+            from .doctor import run
+            result = run(args.model, args.server, args.bench)
+            print(json.dumps(result, indent=2))
+            return 0 if result["ok"] else 1
+        elif args.action == "benchmark":
+            from .benchmark import run
+            inspect_gguf(args.model)
+            if args.output and (args.output.exists() or not args.output.parent.is_dir()):
+                raise ValueError("--output needs a new file path in an existing directory")
+            result = run(args.model, args.server, args.context, args.profile_dir, args.draft,
+                         args.workload, args.tokens, args.repetitions,
+                         lambda message: print(message, file=sys.stderr, flush=True))
+            if args.output:
+                with args.output.open("x", encoding="utf8") as report:
+                    json.dump(result, report, indent=2)
+                    report.write("\n")
         elif args.action == "devices":
             print(llamacpp.devices(args.server))
             return 0
@@ -69,8 +100,7 @@ def main(argv=None):
             cmd = llamacpp.command(args.model, args.server, args.backend or "auto", args.threads,
                                    args.context, args.host, args.port)
             if config:
-                cmd += ["--device", config["device"], "-ngl", str(config["gpu_layers"]),
-                        "-t", str(config["threads"]), "-fa", config["flash"], "-np", "1"]
+                cmd += calibration.launch_options(config) + ["-np", "1"]
             if args.draft and not args.adaptive:
                 raise ValueError("--draft requires --adaptive")
             if args.adaptive:
@@ -97,7 +127,7 @@ def main(argv=None):
             result = {"argv": cmd, "profile_applied": bool(config)}
         print(json.dumps(result, indent=2, ensure_ascii=True))
         return 0
-    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+    except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
         print(f"tensora: {exc}", file=sys.stderr)
         return 1
 

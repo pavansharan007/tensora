@@ -37,3 +37,9 @@ def devices(server=None):
                             capture_output=True, timeout=30, check=True)
     return (result.stdout + result.stderr).strip()
 
+
+
+def version(executable):
+    result = subprocess.run([executable, "--version"], text=True, capture_output=True,
+                            timeout=15, check=True)
+    return (result.stdout + result.stderr).strip()

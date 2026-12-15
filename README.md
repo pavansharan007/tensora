@@ -89,18 +89,45 @@ conversation with each request. Use `/adaptive/status` to inspect metrics and
   preliminary check only. Use a smaller compatible model. Unsupported worker
   launches fall back to normal decoding. A partial stream is never retried.
 - The server runs one worker to limit memory. Changing mode reloads it and
-  discards prompt cache. From a warm base worker, answers capped below 96
-  tokens stay on base. For longer requests, once timing data exists, Tensora
-  compares estimated decode savings with measured startup time. It uses
-  256 tokens as the estimate without a positive limit. A first trial can be slower.
+  discards its prompt cache. Tensora keeps the base worker for requests capped
+  below 128 tokens while speculative performance is unknown. Longer requests
+  can try a speculative worker.
+- With measurements available, Tensora estimates response time for base and
+  speculative decoding using the token limit, decode speed, observed response
+  overhead, and the reload cost for each mode. It estimates 256 tokens when
+  the client supplies no positive limit. The first trial can be slower.
 - Replies of at least 48 generated tokens update local statistics. Low acceptance
-  (below 60% of at least 12 proposals), no proposals in 96 tokens, or speed
-  below 97% of the baseline pauses speculation for three qualifying requests
-  of that type. A baseline probe follows eight speculative samples. Adaptation
-  happens between requests. The adaptive JSON next to calibration profiles
-  stores timings and counts only. Stop the server and move that file to reset.
+  (below 60% of at least 12 proposals) or no proposals in 96 tokens pauses
+  speculation for three qualifying requests of that type. A baseline probe
+  follows eight speculative samples if a baseline for that workload is still
+  missing. The adaptive JSON next to calibration profiles stores timings and
+  counts only. Stop the server and move that file to reset.
 - Verified on Windows x64 with llama.cpp b13171 and a Qwen3.5 4B/0.8B pair.
   Other architectures and platforms need live validation.
+
+## Setup diagnostics and benchmarks
+
+```powershell
+tensora doctor model.gguf --server path/to/llama-server --bench path/to/llama-bench
+tensora optimize model.gguf
+tensora benchmark model.gguf --output benchmark.json
+tensora benchmark model.gguf --draft small.gguf --workload code --tokens 128
+```
+
+Use the same server build and profile directory for calibration and benchmarking.
+The benchmark runs one server at a time with the same model, context, prompts,
+sampling settings and token limit. It compares llama.cpp defaults, Tensora's
+saved calibration when available, and adaptive serving. Pass a compatible draft
+model to exercise draft decoding. The adaptive run starts with a fresh policy
+and records the route used for each request.
+
+The JSON includes per-request and median decode speed, time to first generated
+content and total request latency. Initial model startup is recorded separately.
+Any adaptive model reload during a request is included in its latency.
+Compare completion counts and finish reasons alongside latency. Prompt caching
+is disabled, and the first request for each workload is included. Increase
+repetitions for a more stable comparison. The report omits file paths,
+prompt text and model outputs.
 
 ## Development
 

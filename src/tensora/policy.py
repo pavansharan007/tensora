@@ -1,8 +1,11 @@
-"""Request classification and a small per-workload throughput controller."""
+"""Request classification and a per-workload latency estimates."""
 import json
 import re
 import tempfile
 from pathlib import Path
+
+MIN_PROBE_TOKENS = 128
+DEFAULT_TOKEN_BUDGET = 256
 
 MODES = {"chat": "base", "code": "draft", "edit": "ngram"}
 
@@ -48,29 +51,39 @@ class Policy:
     def __init__(self, path, draft):
         self.path = path
         self.draft = draft
-        self.data = {key: dict(reference=None, speed=None, startup=None, cooldown=0,
-                               attempts=0, accepted=0, proposed=0, last=None) for key in MODES}
-        if path.is_file():
-            self.data = json.loads(path.read_text(encoding="utf8"))
+        saved = json.loads(path.read_text(encoding="utf8")) if path.is_file() else {}
+        self.data = {
+            task: dict({"reference": None, "speed": None, "startup": None, "cooldown": 0,
+                        "attempts": 0, "accepted": 0, "proposed": 0, "last": None,
+                        "base_overhead": 0.0, "spec_overhead": 0.0},
+                       **saved.get(task, {}))
+            for task in MODES
+        }
 
-    def choose(self, task, current=None, limit=None):
-        s = self.data[task]
-        if task == "chat" or (task == "code" and not self.draft):
+    def choose(self, task, current=None, limit=None, base_startup=0.0):
+        stats = self.data[task]
+        alternate = MODES[task]
+        if alternate == "base" or (alternate == "draft" and not self.draft):
             return "base"
-        if s["cooldown"] or s["attempts"] >= 8:
+        if stats["cooldown"] or (stats["attempts"] >= 8 and not stats["reference"]):
             return "base"
-        if current == "base":
-            budget = limit if type(limit) is int and limit > 0 else 256
-            if budget < 96:
-                return "base"
-            ref = s["reference"] or self.data["chat"]["reference"]
-            if ref and s["speed"] and s["startup"]:
-                savings = budget * (1/ref - 1/s["speed"])
-                if savings <= s["startup"]:
-                    return "base"
-        return MODES[task]
 
-    def observe(self, task, mode, timing, startup):
+        budget = limit if type(limit) is int and limit > 0 else DEFAULT_TOKEN_BUDGET
+        reference = stats["reference"] or self.data["chat"]["reference"]
+        speed = stats["speed"]
+        if reference is None or speed is None:
+            # Give an unmeasured mode a trial only when a reload could pay off.
+            return alternate if current == alternate or budget >= MIN_PROBE_TOKENS else "base"
+
+        base_cost = stats["base_overhead"] + budget / reference
+        spec_cost = stats["spec_overhead"] + budget / speed
+        if current != "base":
+            base_cost += base_startup
+        if current != alternate:
+            spec_cost += stats["startup"] or base_startup
+        return alternate if spec_cost < base_cost else "base"
+
+    def observe(self, task, mode, timing, startup, elapsed=None):
         n = int(timing.get("predicted_n", 0))
         speed = float(timing.get("predicted_per_second", 0))
         if n < 48 or not 0 < speed < 100000:
@@ -80,6 +93,12 @@ class Policy:
         accepted = int(timing.get("draft_n_accepted", 0))
         s["last"] = dict(mode=mode, tokens=n, tps=round(speed, 3),
                          accepted=accepted, proposed=proposed, startup_s=round(startup, 3))
+        if elapsed is not None:
+            # Remove decode and startup to estimate prefill and response overhead.
+            overhead = max(0.0, elapsed - startup - n / speed)
+            key = "base_overhead" if mode == "base" else "spec_overhead"
+            s[key] = blend(s[key] or None, overhead)
+            s["last"]["elapsed_s"] = round(elapsed, 3)
         if mode == "base":
             s["reference"] = blend(s["reference"], speed)
             s["cooldown"] = max(0, s["cooldown"]-1)
@@ -91,9 +110,8 @@ class Policy:
             s["attempts"] += 1
             s["accepted"] += accepted
             s["proposed"] += proposed
-            ref = s["reference"] or self.data["chat"]["reference"]
             weak = proposed >= 12 and accepted/proposed < .60
-            if weak or (ref and speed < ref * .97) or (not proposed and n >= 96):
+            if weak or (not proposed and n >= 96):
                 s["cooldown"] = 3
                 s["speed"] = None
         self.path.parent.mkdir(parents=True, exist_ok=True)

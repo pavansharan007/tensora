@@ -40,7 +40,7 @@ def run():
     for task, mode in [("prose","base"),("code","draft"),("edit","ngram")]:
         user = prompts[task]
         body=dict(messages=[dict(role="user",content=user)],model="tensora-local",temperature=0,
-                  chat_template_kwargs={"enable_thinking":False},max_tokens=96,stream=task=="code")
+                  chat_template_kwargs={"enable_thinking":False},max_tokens=128,stream=task=="code")
         if body["stream"]:body["stream_options"]={"include_usage":True}
         start=time.monotonic()
         got,out=call("/v1/chat/completions",body,body["stream"])

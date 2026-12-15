@@ -1,6 +1,7 @@
 """Local adaptive proxy for llama-server."""
 import ctypes
 import signal
+import sys
 import http.client
 import json
 import os
@@ -42,6 +43,7 @@ class Workers:
         self.command = command
         self.draft = draft
         self.startup = 0.0
+        self.base_startup = 0.0
         self.active = None
         self.failed_until = {}
 
@@ -90,6 +92,8 @@ class Workers:
                 conn.request("GET", "/health")
                 if conn.getresponse().status == 200 and p.poll() is None:
                     self.startup = time.monotonic() - started
+                    if mode == "base":
+                        self.base_startup = self.startup
                     return port
             except (OSError, http.client.HTTPException):
                 pass
@@ -118,7 +122,7 @@ class Workers:
                 raise
             self.close()
             self.failed_until[mode] = time.monotonic()+60
-            print(f"{mode} unavailable, retrying with base", flush=True)
+            print(f"{mode} unavailable, retrying with base", file=sys.stderr, flush=True)
             return self.request("base", method, path, body)
 
 
@@ -162,9 +166,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(400, {"error":"Invalid path"})
         if path == "/adaptive/status" and self.command == "GET":
             active = self.server.workers.active
+            current = active[0] if active and active[1].poll() is None else None
             return self.reply(200, {"model":"tensora-local", "metrics":self.server.policy.data,
-                "next":{k:self.server.policy.choose(k) for k in ("chat","code","edit")},
-                "workers":[active[0]] if active and active[1].poll() is None else []})
+                "next":{k:self.server.policy.choose(k, current, base_startup=self.server.workers.base_startup)
+                        for k in ("chat","code","edit")},
+                "workers":[current] if current else []})
         if self.command == "GET" and path in ("/health","/v1/health"):
             return self.reply(200, {"status":"ok"})
         body = None
@@ -188,12 +194,14 @@ class Handler(BaseHTTPRequestHandler):
                 task = classify(payload)
         with self.server.gate:
             active = self.server.workers.active
-            current = active[0] if active else None
+            current = active[0] if active and active[1].poll() is None else None
             mode = current or "base"
             if task:
                 limit = next((payload[k] for k in ("max_completion_tokens", "max_tokens",
                               "n_predict", "max_output_tokens") if k in payload), None)
-                mode = self.server.policy.choose(task, current, limit)
+                mode = self.server.policy.choose(task, current, limit, self.server.workers.base_startup)
+            requested_mode = mode
+            started = time.monotonic()
             try:
                 mode, conn, upstream = self.server.workers.request(mode, self.command, self.path, body)
             except (OSError, RuntimeError, http.client.HTTPException) as exc:
@@ -221,10 +229,11 @@ class Handler(BaseHTTPRequestHandler):
                     self.wfile.write(data)
                     if task:
                         timing = get_timing(data)
-                if task and upstream.status == 200 and timing:
-                    self.server.policy.observe(task, mode, timing, self.server.workers.startup)
+                if task and upstream.status == 200 and timing and requested_mode == mode:
+                    self.server.policy.observe(task, mode, timing, self.server.workers.startup,
+                                               time.monotonic() - started)
                     print(f"{task} / {mode}: {timing.get('predicted_per_second',0):.2f} t/s, "
-                          f"accepted {timing.get('draft_n_accepted',0)}/{timing.get('draft_n',0)}", flush=True)
+                          f"accepted {timing.get('draft_n_accepted',0)}/{timing.get('draft_n',0)}", file=sys.stderr, flush=True)
             except (OSError, http.client.HTTPException):
                 # Never replay a partially delivered response.
                 self.close_connection = True

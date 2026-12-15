@@ -131,3 +131,8 @@ def load_profile(model, server=None, directory=None):
         return None
     return selected
 
+
+
+def launch_options(config):
+    return ["--device", config["device"], "-ngl", str(config["gpu_layers"]),
+            "-t", str(config["threads"]), "-fa", config["flash"]]

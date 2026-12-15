@@ -62,6 +62,30 @@ class AdaptiveTests(unittest.TestCase):
         self.assertEqual(p.choose("code","base",500), "draft")
         self.assertEqual(p.choose("code","draft",30), "draft")
 
+    def test_unmeasured_short_requests_reuse_base(self):
+        self.assertEqual(self.policy.choose("code", "base", 96), "base")
+        self.assertEqual(self.policy.choose("edit", "base", 96), "base")
+        self.assertEqual(self.policy.choose("edit", "base", 192), "ngram")
+
+    def test_wall_time_and_reload_cost_affect_both_directions(self):
+        p = self.policy
+        p.observe("edit", "base", dict(predicted_n=100, predicted_per_second=10), 0, 12)
+        p.observe("edit", "ngram", dict(predicted_n=100, predicted_per_second=20,
+                                        draft_n=80, draft_n_accepted=72), 3, 14)
+        self.assertEqual(p.choose("edit", "base", 100, 5), "base")
+        self.assertEqual(p.choose("edit", "ngram", 100, 5), "ngram")
+        self.assertEqual(p.choose("edit", "base", 250, 5), "ngram")
+        self.assertEqual(p.data["edit"]["last"]["elapsed_s"], 14)
+
+    def test_legacy_profile_accepts_latency_samples(self):
+        for stats in self.policy.data.values():
+            stats.pop("base_overhead")
+            stats.pop("spec_overhead")
+        self.path.write_text(json.dumps(self.policy.data), encoding="utf8")
+        p = Policy(self.path, True)
+        p.observe("code", "base", dict(predicted_n=100, predicted_per_second=10), 0, 12)
+        self.assertEqual(p.data["code"]["base_overhead"], 2)
+
     def test_persistent_fallback(self):
         self.policy.observe("edit","ngram",dict(predicted_n=100,predicted_per_second=9,
                                                 draft_n=40,draft_n_accepted=5),2)

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0
+
+- Add `tensora doctor` to check llama.cpp, available devices, and GGUF metadata.
+- Add `tensora benchmark` to compare default, calibrated, and adaptive serving.
+- Choose adaptive workers using measured response overhead and reload costs.
+- Keep short requests on the base worker while speculative performance is unknown.
+
 ## 0.3.0
 
 - Add opt-in adaptive serving with local draft and n-gram speculation.
