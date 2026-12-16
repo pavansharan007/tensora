@@ -1,6 +1,9 @@
 # Changelog
 
-## 0.6.0
+## 0.7.0
+
+- Improve desktop benchmark summaries with clearer latency and throughput comparisons.
+- Explain whether a saved calibration profile applies, why it does not, and which settings are active.`r`n`r`n## 0.6.0
 
 - Add native macOS Apple Silicon and Linux x86_64 Tensora Desktop preview bundles.
 - Include Linux per-user installation and removal scripts, application menu integration, and license notices.
