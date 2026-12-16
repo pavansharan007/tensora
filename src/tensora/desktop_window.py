@@ -229,11 +229,13 @@ class Window(QMainWindow):
         self.progress_bar.hide()
         layout.addWidget(self.progress_bar)
 
-        self.results = QTableWidget(0, 4)
-        self.results.setHorizontalHeaderLabels(("Configuration", "Tokens/s", "First output (s)", "Total (s)"))
+        self.results = QTableWidget(0, 6)
+        self.results.setHorizontalHeaderLabels(("Configuration", "Tokens/s", "Vs default", "Decode range (t/s)", "First output (s)", "Total (s)"))
         self.results.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.results.verticalHeader().hide()
-        self.results.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.results.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for column in range(1, 6):
+            self.results.horizontalHeader().setSectionResizeMode(column, QHeaderView.ResizeMode.ResizeToContents)
         self.results.hide()
         layout.addWidget(self.results)
         layout.addWidget(self.label("Activity", "section"))
@@ -367,8 +369,9 @@ class Window(QMainWindow):
         work = partial(desktop.compare, self.model, self.context.value())
         self.start_job("Benchmarking chat…", work, self.show_benchmark, cancellable=True)
 
-    def show_benchmark(self, rows):
-        self.show_result(("Chat benchmark complete", "Median results from two requests per configuration."))
+    def show_benchmark(self, report):
+        self.show_result(("Chat benchmark complete", report["summary"]))
+        rows = report["rows"]
         self.results.setRowCount(len(rows))
         for index, row in enumerate(rows):
             for column, value in enumerate(row):
