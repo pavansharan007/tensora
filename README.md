@@ -29,39 +29,29 @@ llama-bench --version
 
 ### Download llama.cpp
 
-The commands below select the newest matching official release asset. They
-fetch the CPU build; for GPU acceleration, choose a matching Vulkan, CUDA, or
-other build from the [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases).
+Use the one-line installer for your operating system:
 
-**Windows x64 (PowerShell):**
+**Windows (PowerShell):**
 
 ```powershell
-$releases = Invoke-RestMethod "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=100"
-$asset = $releases | ForEach-Object { $_.assets } | Where-Object { $_.name -match 'bin-win-cpu-x64\.zip$' } | Select-Object -First 1
-if (-not $asset) { throw "No Windows x64 CPU build was found in the latest releases." }
-Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $asset.name
-Expand-Archive -LiteralPath $asset.name -DestinationPath ".\llama.cpp" -Force
+irm https://llama.app/install.ps1 | iex
 ```
 
-**macOS Apple Silicon or Linux x64 (curl):**
+**macOS and Linux:**
 
 ```sh
-case "$(uname -s):$(uname -m)" in
-  Darwin:arm64) asset_suffix="macos-arm64.tar.gz" ;;
-  Linux:x86_64) asset_suffix="ubuntu-x64.tar.gz" ;;
-  *) echo "No matching prebuilt CPU asset; see the llama.cpp releases page." >&2; exit 1 ;;
-esac
-
-asset_url="$(curl -fsSL 'https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=100' \
-  | python3 -c 'import json,sys; suffix=sys.argv[1]; releases=json.load(sys.stdin); print(next(a["browser_download_url"] for r in releases for a in r.get("assets",[]) if a["name"].endswith(suffix)))' "$asset_suffix")"
-curl -fL "$asset_url" -o llama.cpp.tar.gz
-mkdir -p llama.cpp
-tar -xzf llama.cpp.tar.gz -C llama.cpp
+curl -LsSf https://llama.app/install.sh | sh
 ```
 
-The archive may contain a subdirectory. Add the directory containing
-`llama-server` and `llama-bench` to your `PATH`, then restart Tensora Desktop.
-The latest official release page lists other platform and accelerator builds.
+After installation, open a new terminal if needed, then confirm both
+`llama-server` and `llama-bench` are available:
+
+```sh
+llama-server --version
+llama-bench --version
+```
+
+For accelerator-specific builds, see the [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases).
 
 ## Option 1: Use the CLI
 
