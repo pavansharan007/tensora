@@ -18,6 +18,7 @@ OutputBaseFilename=Tensora-Desktop-{#AppVersion}-Windows-x64-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+SetupIconFile={#AppIcon}
 InfoBeforeFile=setup-info.txt
 SetupMutex=TensoraDesktopSetup
 

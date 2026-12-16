@@ -1,12 +1,14 @@
 [CmdletBinding()]
 param(
     [string]$Python = 'python',
-    [string]$Iscc = 'ISCC.exe'
+    [string]$Iscc = 'ISCC.exe',
+    [string]$OutputPath
 )
 
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
-$state = Join-Path $repo '.tensora-local/windows-installer'
+$state = if ($OutputPath) { $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath) }
+         else { Join-Path $repo '.tensora-local/windows-installer' }
 $dist = Join-Path $state 'dist'
 $name = 'Tensora Desktop'
 
@@ -20,8 +22,13 @@ try {
     }
 
     New-Item -ItemType Directory -Path $state -Force | Out-Null
+    $icon = Join-Path $state 'tensora.ico'
+    $logo = Join-Path $repo 'src/tensora/assets/logo-white.svg'
+    & $Python (Join-Path $PSScriptRoot 'build_icon.py') $logo $icon
+    if ($LASTEXITCODE -ne 0) { throw 'Could not render the Windows icon.' }
+
     & $Python -m PyInstaller --noconfirm --clean --onedir --windowed --noupx --name $name `
-        --collect-data tensora --distpath $dist --workpath (Join-Path $state 'work') --specpath $state `
+        --icon $icon --collect-data tensora --distpath $dist --workpath (Join-Path $state 'work') --specpath $state `
         (Join-Path $PSScriptRoot 'desktop_launcher.py')
     if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed.' }
 
@@ -32,7 +39,7 @@ try {
     & $Python (Join-Path $PSScriptRoot 'bundle_notices.py') $notices
     if ($LASTEXITCODE -ne 0) { throw 'Could not bundle dependency notices.' }
 
-    & $Iscc '/Qp' "/DAppVersion=$version" "/DBundlePath=$bundle" "/DOutputPath=$state" `
+    & $Iscc '/Qp' "/DAppVersion=$version" "/DBundlePath=$bundle" "/DOutputPath=$state" "/DAppIcon=$icon" `
         (Join-Path $PSScriptRoot 'tensora.iss')
     if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed.' }
 
