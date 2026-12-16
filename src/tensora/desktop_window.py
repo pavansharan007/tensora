@@ -4,8 +4,9 @@ from pathlib import Path
 import sys
 
 from PySide6.QtCore import QProcess, QSettings, QSize, QThread, QTimer, Qt, QUrl, Signal, Slot
-from PySide6.QtGui import QColor, QDesktopServices, QFontDatabase, QIcon, QPalette, QTextCursor
+from PySide6.QtGui import QColor, QDesktopServices, QFontDatabase, QIcon, QPainter, QPalette, QPixmap, QTextCursor
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkProxy, QNetworkRequest
+from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
     QHeaderView, QPlainTextEdit, QProgressBar, QPushButton, QSpinBox,
@@ -15,6 +16,8 @@ from PySide6.QtWidgets import (
 from . import desktop
 from .cancellation import Cancellation, Cancelled
 
+
+ASSETS = Path(__file__).with_name("assets")
 
 STYLE = """
 QMainWindow, QFrame#workspace { background: #141414; }
@@ -27,6 +30,25 @@ QPushButton, QSpinBox {
     background: #272727; border: 1px solid #464646; border-radius: 6px;
     min-height: 20px; padding: 6px 12px;
 }
+QSpinBox { padding-right: 30px; }
+QSpinBox::up-button, QSpinBox::down-button {
+    subcontrol-origin: border;
+    width: 24px; height: 16px;
+    background: #303030; border-left: 1px solid #464646;
+}
+QSpinBox::up-button {
+    subcontrol-position: top right; margin: 1px 1px 0 0; border-top-right-radius: 5px;
+}
+QSpinBox::down-button {
+    subcontrol-position: bottom right; margin: 0 1px 1px 0; border-bottom-right-radius: 5px;
+}
+QSpinBox::up-button:hover, QSpinBox::down-button:hover { background: #454545; }
+QSpinBox::up-button:pressed, QSpinBox::down-button:pressed { background: #555555; }
+QSpinBox::up-arrow, QSpinBox::down-arrow { width: 10px; height: 7px; }
+QSpinBox::up-arrow { image: url("__ASSETS__/chevron-up.svg"); }
+QSpinBox::down-arrow { image: url("__ASSETS__/chevron-down.svg"); }
+QSpinBox::up-arrow:disabled, QSpinBox::up-arrow:off,
+QSpinBox::down-arrow:disabled, QSpinBox::down-arrow:off { image: none; }
 QPushButton:hover { background: #383838; }
 QPushButton:pressed { background: #444444; }
 QPushButton:focus, QSpinBox:focus, QPlainTextEdit:focus, QTableWidget:focus {
@@ -48,7 +70,20 @@ QHeaderView::section { background: #262626; color: #d5d5d5; padding: 8px; border
 QTableWidget { gridline-color: #333333; }
 QProgressBar { background: #333333; border: 0; border-radius: 2px; }
 QProgressBar::chunk { background: #e0e0e0; }
-"""
+""".replace("__ASSETS__", ASSETS.as_posix())
+
+
+def desktop_icon():
+    renderer = QSvgRenderer(str(ASSETS / "logo-white.svg"))
+    icon = QIcon()
+    for size in (16, 24, 32, 40, 48, 64, 128, 256):
+        pixmap = QPixmap(size, size)
+        pixmap.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(pixmap)
+        renderer.render(painter)
+        painter.end()
+        icon.addPixmap(pixmap)
+    return icon
 
 
 class Job(QThread):
@@ -109,8 +144,7 @@ class Window(QMainWindow):
         layout = QVBoxLayout(root)
         layout.setContentsMargins(28, 24, 28, 24)
         layout.setSpacing(16)
-        logo = QIcon(str(Path(__file__).with_name("assets") / "logo-white.svg"))
-        self.setWindowIcon(logo)
+        logo = self.windowIcon()
         mark = QLabel()
         mark.setPixmap(logo.pixmap(QSize(40, 40), self.devicePixelRatioF()))
 
@@ -467,7 +501,13 @@ class Window(QMainWindow):
 
 
 def run():
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Tensora.Desktop")
+
     app = QApplication(sys.argv[:1])
+    app.setWindowIcon(desktop_icon())
     app.setStyle("Fusion")
     palette = app.palette()
     for role, color in (
