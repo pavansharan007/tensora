@@ -55,15 +55,29 @@ def check(model, progress):
 def calibrate(model, progress, cancellation):
     inspect_gguf(model)
     _, profile = calibration.optimize(model, progress=progress, cancellation=cancellation)
-    lines = []
+    selected = profile["selected"]
+    best = next(result for result in profile["results"] if result["config"] == selected)
+    device = "CPU" if selected["device"] == "none" else selected["device"]
+    settings = f"{device} · {selected['threads']} threads · Flash Attention on"
+    if selected["gpu_layers"]:
+        settings += f" · {selected['gpu_layers']} GPU layers"
+    samples = best["samples_tps"]
+    spread = f"{min(samples):.2f}–{max(samples):.2f} tokens/s across {len(samples)} runs"
+    summary = (f"Recommended: {settings} · {best['mean_tps']:.2f} tokens/s average "
+               f"({spread}).")
+    lines = [summary, "Other measured candidates:"]
     for result in profile["results"]:
         config = result["config"]
-        device = "CPU" if config["device"] == "none" else config["device"]
-        lines.append(f"{device}  ·  {config['threads']} threads  ·  {result['mean_tps']:.2f} tokens/s")
+        candidate_device = "CPU" if config["device"] == "none" else config["device"]
+        candidate = f"{candidate_device} · {config['threads']} threads"
+        if config["gpu_layers"]:
+            candidate += f" · {config['gpu_layers']} GPU layers"
+        marker = "Recommended" if config == selected else "Measured"
+        lines.append(f"{marker}: {candidate} · {result['mean_tps']:.2f} tokens/s")
     failed = len(profile["failures"])
     if failed:
         lines.append(f"Skipped {failed} candidate(s). See Activity for details.")
-    return "Best measured configuration saved", "\n".join(lines)
+    return "Calibration complete · best measured settings saved", "\n".join(lines)
 
 
 def compare(model, context, progress, cancellation):
@@ -77,14 +91,44 @@ def compare(model, context, progress, cancellation):
         "tensora_adaptive": "Tensora adaptive",
     }
     rows = []
+    baseline = report["results"].get("llama_cpp", {}).get("workloads", {}).get("chat", {})
+    baseline_speed = baseline.get("median_decode_tps")
     for mode, result in report["results"].items():
         chat = result["workloads"]["chat"]
         speed = chat["median_decode_tps"]
+        delta = "Baseline" if mode == "llama_cpp" else "Unavailable"
+        if mode != "llama_cpp" and isinstance(speed, (int, float)) and baseline_speed:
+            percent = (speed / baseline_speed - 1) * 100
+            delta = f"{percent:+.1f}%"
+        config = report.get("calibrated_config") if mode != "llama_cpp" else None
+        name = names[mode]
+        if config and mode == "tensora_calibrated":
+            device = "CPU" if config["device"] == "none" else config["device"]
+            name += f" · {device}, {config['threads']} threads"
+            if config["gpu_layers"]:
+                name += f", {config['gpu_layers']} GPU layers"
+        samples = [sample.get("decode_tps") for sample in chat["samples"]
+                   if isinstance(sample.get("decode_tps"), (int, float))]
+        sample_range = f"{min(samples):.2f}–{max(samples):.2f}" if samples else "Unavailable"
         rows.append((
-            names[mode], f"{speed:.2f}" if speed is not None else "Unavailable",
+            name, f"{speed:.2f}" if speed is not None else "Unavailable", delta, sample_range,
             f"{chat['median_ttft_s']:.2f}", f"{chat['median_total_s']:.2f}",
         ))
-    return rows
+    if not report.get("calibrated_config"):
+        summary = "No matching calibration profile was available. Run Calibrate to measure optimized settings."
+    else:
+        calibrated = report["results"].get("tensora_calibrated", {}).get("workloads", {}).get("chat", {})
+        measured_speed = calibrated.get("median_decode_tps")
+        if measured_speed is None or baseline_speed is None:
+            summary = "Calibration comparison was unavailable; see the measured rows below."
+        else:
+            change = (measured_speed / baseline_speed - 1) * 100 if baseline_speed else 0
+            comparison = (f"{abs(change):.1f}% faster" if change > 0 else
+                          f"{abs(change):.1f}% slower" if change < 0 else "no measurable change")
+            summary = (f"Calibrated settings measured {measured_speed:.2f} tokens/s vs "
+                       f"{baseline_speed:.2f} default ({comparison}). "
+                       f"Median of {report['repetitions']} requests; the range column shows run-to-run spread.")
+    return {"rows": rows, "summary": summary}
 
 
 def prepare_server(model, context, port, progress):
