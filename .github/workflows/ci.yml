@@ -97,3 +97,38 @@ jobs:
           path: dist-desktop/Tensora-Desktop-*.${{ matrix.archive }}
           if-no-files-found: error
           retention-days: 14
+
+  windows-desktop:
+    name: windows desktop installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install Inno Setup
+        run: choco install innosetup --yes --no-progress
+      - name: Install desktop build dependencies
+        run: python -m pip install ".[desktop]" PyInstaller==6.22.3
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          $output = Join-Path $env:RUNNER_TEMP "tensora-windows-installer"
+          & .\packaging\windows\build.ps1 -OutputPath $output -Iscc "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Windows installer build failed." }
+          "TENSORA_INSTALLER_OUTPUT=$output" >> $env:GITHUB_ENV
+      - name: Smoke launch frozen desktop app
+        shell: pwsh
+        env:
+          TENSORA_DESKTOP_SMOKE_TEST: "1"
+        run: |
+          $app = Join-Path $env:TENSORA_INSTALLER_OUTPUT "dist\Tensora Desktop\Tensora Desktop.exe"
+          $process = Start-Process -FilePath $app -PassThru -Wait
+          Write-Host "Windows desktop smoke exit code: $($process.ExitCode)"
+          if ($process.ExitCode -ne 0) { throw "Windows desktop smoke launch failed." }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tensora-desktop-windows
+          path: ${{ runner.temp }}/tensora-windows-installer/Tensora-Desktop-*-Windows-x64-Setup.exe
+          if-no-files-found: error
+          retention-days: 14

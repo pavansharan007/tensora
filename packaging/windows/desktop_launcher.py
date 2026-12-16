@@ -23,4 +23,4 @@ if __name__ == "__main__":
         entry for entry in os.environ.get("PATH", "").split(os.pathsep)
         if entry and not _is_inside_bundle(ntpath.normcase(ntpath.abspath(entry)), bundle)
     )
-    raise SystemExit(run())
+    raise SystemExit(run(smoke_test=os.environ.get("TENSORA_DESKTOP_SMOKE_TEST") == "1"))
