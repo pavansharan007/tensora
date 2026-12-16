@@ -1,5 +1,6 @@
 include LICENSE README.md CHANGELOG.md CONTRIBUTING.md SECURITY.md
 recursive-include tests *.py
+include packaging/windows/desktop_launcher.py
 prune .tensora-local
 prune build
 prune dist
