@@ -74,10 +74,31 @@ the saved profile when available. To skip calibration, run `serve` directly.
 
 ### Use an existing Ollama model
 
-Install and run [Ollama](https://ollama.com/download), then install a model in
-Ollama (for example, `ollama pull llama3.2`). Tensora connects to Ollama's local
-service and uses models already installed there; the daemon and model storage
-remain managed by Ollama.
+Install Ollama with its official one-line installer:
+
+**macOS and Linux:**
+
+```sh
+curl -fsSL https://ollama.com/install.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://ollama.com/install.ps1 | iex
+```
+
+For manual downloads and other platform options, see the [official Ollama
+download page](https://ollama.com/download).
+
+After installation, start Ollama and pull a model, for example:
+
+```sh
+ollama pull llama3.2
+```
+
+Tensora connects to Ollama's local service and uses models already installed
+there; the daemon and model storage remain managed by Ollama.
 
 ```sh
 tensora ollama doctor
