@@ -18,6 +18,56 @@ For adaptive decoding, add `--adaptive` and optionally `--draft small.gguf`.
 Connect clients to `http://127.0.0.1:8080/v1`. Tensora requires a separately
 installed llama.cpp build and local model files. No model weights are bundled.
 
+## Windows desktop preview
+
+The Windows x64 installer bundles Python and Qt and installs per user. Open
+**Tensora Desktop** from the Start menu or select the optional desktop shortcut
+during installation. Install llama.cpp separately (for example, with
+`winget install --id ggml.llamacpp --exact`) and have a local GGUF available.
+
+From a source checkout with Python and llama.cpp installed, run these once
+in PowerShell. Use the same environment for both commands.
+
+```powershell
+python -m pip install ".[desktop]"
+tensora-desktop
+```
+
+Choose a local GGUF and use **Check setup** to inspect the model header,
+llama.cpp executables and compute devices. **Calibrate** measures generation
+speed and saves the winning configuration in the same profile cache used by
+the CLI. **Benchmark chat** compares default, calibrated (if available) and
+adaptive settings using two 64-token requests per configuration. The result table shows median decode speed, time to first output and total time.
+Calibration and benchmarking show progress as they run. Use **Cancel** to stop
+either job. The app remembers your last model, context size and local port.
+
+**Start server** uses a matching saved profile when available. The server binds
+to the selected loopback port. Once it is ready, **Open browser** opens the
+llama.cpp web interface. **Stop** or close Tensora to shut down its server.
+Use `TENSORA_SERVER` and `TENSORA_BENCH` to point to custom executables.
+
+This desktop preview targets Windows with llama.cpp. macOS and Linux validation
+and support for Ollama and LM Studio are planned separately.
+
+### Build the Windows installer
+
+Use an x64 Windows Python 3.13 environment and install
+[Inno Setup](https://jrsoftware.org/inno-setup/downloads). From the checkout,
+create a dedicated build environment and pass the path to its Python and to
+the Inno Setup compiler:
+
+```powershell
+py -3.13 -m venv .tensora-local\installer-env
+$python = (Resolve-Path .tensora-local\installer-env\Scripts\python.exe).Path
+& $python -m pip install ".[desktop]" "PySide6-Essentials==6.12.1" "PyInstaller==6.22.3"
+.\packaging\windows\build.ps1 -Python $python -Iscc "C:\Path\To\ISCC.exe"
+```
+
+The script writes the unsigned installer and prints its SHA-256 hash. Build
+outputs are under `.tensora-local/windows-installer`. Uninstall through
+**Settings → Apps → Installed apps**. Models, calibration profiles and app
+preferences stay on disk.
+
 ## Requirements
 
 Python 3.10+, `llama-server` and `llama-bench` from the same llama.cpp build.

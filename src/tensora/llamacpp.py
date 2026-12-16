@@ -5,6 +5,9 @@ from pathlib import Path
 import subprocess
 
 
+NO_CONSOLE = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
 def locate_server(value=None):
     candidate = value or os.environ.get("TENSORA_SERVER") or "llama-server"
     found = shutil.which(candidate)
@@ -39,7 +42,7 @@ def command(model, server=None, backend="auto", threads=None, context=8192, host
 
 def devices(server=None):
     result = subprocess.run([locate_server(server), "--list-devices"], text=True,
-                            capture_output=True, timeout=30, check=True)
+                            capture_output=True, creationflags=NO_CONSOLE, timeout=30, check=True)
     return (result.stdout + result.stderr).strip()
 
 

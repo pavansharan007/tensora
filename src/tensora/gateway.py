@@ -39,7 +39,8 @@ def supervise_children():
 
 
 class Workers:
-    def __init__(self, command, draft):
+    def __init__(self, command, draft, *, cancellation=None):
+        self.cancellation = cancellation
         self.command = command
         self.draft = draft
         self.startup = 0.0
@@ -57,9 +58,13 @@ class Workers:
                 except subprocess.TimeoutExpired:
                     p.kill()
                     p.wait()
+            if self.cancellation is not None:
+                self.cancellation.release(p)
             self.active = None
 
     def get(self, mode):
+        if self.cancellation is not None:
+            self.cancellation.check()
         self.startup = 0.0
         if self.active:
             current, p, port = self.active
@@ -82,7 +87,8 @@ class Workers:
                 cmd.extend(["-td", cmd[cmd.index("-t")+1]])
             if "--device" in cmd and cmd[cmd.index("--device")+1] == "none":
                 cmd.extend(["-ngld", "0"])
-        p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start = self.cancellation.start if self.cancellation is not None else subprocess.Popen
+        p = start(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         self.active = mode, p, port
         deadline = time.monotonic()+75
@@ -101,6 +107,8 @@ class Workers:
                 conn.close()
             time.sleep(.2)
         self.close()
+        if self.cancellation is not None:
+            self.cancellation.check()
         raise RuntimeError(f"{mode} worker failed to start")
 
     def request(self, mode, method, path, body):
@@ -128,10 +136,10 @@ class Workers:
 
 class Gateway(ThreadingHTTPServer):
     daemon_threads = False
-    def __init__(self, port, profile, command, draft):
+    def __init__(self, port, profile, command, draft, *, cancellation=None):
         super().__init__((HOST, port), Handler)
         self.policy = Policy(profile, bool(draft))
-        self.workers = Workers(command, draft)
+        self.workers = Workers(command, draft, cancellation=cancellation)
         self.gate = threading.Lock()
 
     def server_close(self):

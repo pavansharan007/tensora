@@ -22,9 +22,9 @@ PROMPTS = {
 
 
 @contextmanager
-def server(command, adaptive=False, draft=None):
+def server(command, adaptive=False, draft=None, *, cancellation=None):
     if not adaptive:
-        workers = Workers(command, None)
+        workers = Workers(command, None, cancellation=cancellation)
         try:
             yield workers.get("base"), workers.startup
         finally:
@@ -32,7 +32,7 @@ def server(command, adaptive=False, draft=None):
         return
 
     with tempfile.TemporaryDirectory() as directory:
-        with Gateway(0, Path(directory) / "adaptive.json", command, draft) as gateway:
+        with Gateway(0, Path(directory) / "adaptive.json", command, draft, cancellation=cancellation) as gateway:
             gateway.workers.get("base")
             thread = Thread(target=gateway.serve_forever)
             thread.start()
@@ -141,7 +141,8 @@ def calibrate_batch(model, executable, threads, batch_counts, context, tokens, r
             "results": results}
 
 
-def run(model, executable, context, profile_dir, draft, workload, tokens, repetitions, progress):
+def run(model, executable, context, profile_dir, draft, workload, tokens, repetitions, progress,
+        *, cancellation=None):
     if not 1 <= repetitions <= 5 or not 8 <= tokens <= 512:
         raise ValueError("Use 8–512 tokens and 1–5 repetitions")
     if draft:
@@ -160,13 +161,24 @@ def run(model, executable, context, profile_dir, draft, workload, tokens, repeti
 
     results = {}
     workloads = PROMPTS if workload == "all" else (workload,)
-    for name, command, adaptive in arms:
-        progress(f"Starting {name}")
-        with server(command, adaptive, draft) as (port, startup):
+    names = dict(zip(("llama_cpp", "tensora_calibrated", "tensora_adaptive"),
+                     ("llama.cpp default", "Tensora calibrated", "Tensora adaptive")))
+    for index, (name, command, adaptive) in enumerate(arms, 1):
+        label = f"Configuration {index}/{len(arms)} · {names[name]}"
+        progress(f"{label} · loading model")
+        with server(command, adaptive, draft, cancellation=cancellation) as (port, startup):
             measurements = {}
             for task in workloads:
-                progress(f"Measuring {name} / {task}")
-                samples = [measure(port, PROMPTS[task], tokens) for _ in range(repetitions)]
+                samples = []
+                for repeat in range(1, repetitions + 1):
+                    if cancellation is not None:
+                        cancellation.check()
+                    progress(f"{label} · {task} run {repeat}/{repetitions}")
+                    try:
+                        samples.append(measure(port, PROMPTS[task], tokens))
+                    finally:
+                        if cancellation is not None:
+                            cancellation.check()
                 measurements[task] = {"samples": samples, **summarize(samples)}
         # The report omits local paths and request/response text so it can be shared.
         results[name] = {"model_startup_s": startup, "workloads": measurements}
