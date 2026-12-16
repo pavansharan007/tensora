@@ -397,8 +397,32 @@ class Window(QMainWindow):
         self.ready = False
         self.status.setText("Loading model…")
         self.progress_bar.show()
-        profile = "Saved calibration applied" if plan["profile_applied"] else "Default runtime settings"
-        self.summary.setText(f"{profile}   ·   {self.endpoint}")
+        profile = plan.get("profile_status", {})
+        state = profile.get("state")
+        if state == "applied":
+            config = profile["config"]
+            device = "CPU" if config["device"] == "none" else config["device"]
+            settings = f"{device} · {config['threads']} threads"
+            if config["gpu_layers"]:
+                settings += f" · {config['gpu_layers']} GPU layers"
+            message = f"Saved calibration applied · {settings} · Flash Attention on"
+        elif state == "stale":
+            message = (f"Saved calibration not applied: {profile['reason']} "
+                       "Using llama.cpp defaults. Stop the server, then calibrate again.")
+        elif state == "unusable":
+            message = (f"Saved calibration not applied: {profile['reason']} "
+                       "Using llama.cpp defaults. Stop the server, then calibrate again.")
+        elif state == "unavailable":
+            message = "Could not check saved calibration. Using llama.cpp defaults."
+        elif state == "missing":
+            message = ("No saved profile matches this setup. Using llama.cpp defaults. "
+                       "Stop the server, then calibrate to find settings.")
+        else:
+            reason = profile.get("reason")
+            message = ("Saved profile not used; explicit launch settings are active."
+                       if reason and reason.startswith("Explicit") else
+                       "Saved profile not used; llama.cpp defaults are active.")
+        self.summary.setText(f"{message}   ·   {self.endpoint}")
         program, *args = plan["argv"]
         self.startup.start()
         self.poll.start()
