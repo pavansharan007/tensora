@@ -1,7 +1,7 @@
 <div align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./src/tensora/assets/logo-white.svg">
-    <img src="./src/tensora/assets/logo-black.svg" alt="" width="128" height="128">
+    <img src="./src/tensora/assets/logo-black.svg" alt="Tensora" width="112" height="112">
   </picture>
 </div>
 
@@ -9,248 +9,107 @@
 
 <p align="center"><strong>Run local GGUF models with llama.cpp</strong></p>
 
-Tensora checks your setup, measures settings on your hardware and starts a
-local chat server.
+Tensora checks your setup, measures settings on your hardware, and helps you
+launch a local llama.cpp server. Use the command line or the desktop app.
 
-| If you want to… | Install |
-| --- | --- |
-| Run Tensora from a terminal or script on Windows, macOS or Linux | [Tensora CLI from PyPI](#install-the-cli) |
-| Choose a model and run it from a Windows app | [Tensora Desktop for Windows x64](#install-tensora-desktop-on-windows) |
+## What you need
 
-## Before you start
+- A local `.gguf` model file. Tensora does not download models.
+- A llama.cpp build for your operating system with both `llama-server` and
+  `llama-bench` available. Use both executables from the same build.
+- Python 3.10 or later for the CLI. The desktop bundles include their Python
+  runtime.
 
-Both editions use llama.cpp to run models. Install a recent build with
-**llama-server** and **llama-bench** from the same version, and have a local
-GGUF model file ready. Check that your llama.cpp build supports the model.
+Check that llama.cpp is available before opening Tensora:
 
-On Windows, you can install llama.cpp from PowerShell:
-
-```powershell
-winget install --id ggml.llamacpp --exact
+```sh
+llama-server --version
+llama-bench --version
 ```
 
-Open a new PowerShell window afterward so it picks up your updated PATH.
-On macOS and Linux, get a build for your platform from the
-[llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases) and put
-both executables on PATH.
+### Download llama.cpp
 
-## Install the CLI
+The commands below select the newest matching official release asset. They
+fetch the CPU build; for GPU acceleration, choose a matching Vulkan, CUDA, or
+other build from the [llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases).
 
-Install Python 3.10 or later, then install
-[tensora-runtime](https://pypi.org/project/tensora-runtime/) and check the
-command is available:
+**Windows x64 (PowerShell):**
+
+```powershell
+$releases = Invoke-RestMethod "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=100"
+$asset = $releases | ForEach-Object { $_.assets } | Where-Object { $_.name -match 'bin-win-cpu-x64\.zip$' } | Select-Object -First 1
+if (-not $asset) { throw "No Windows x64 CPU build was found in the latest releases." }
+Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $asset.name
+Expand-Archive -LiteralPath $asset.name -DestinationPath ".\llama.cpp" -Force
+```
+
+**macOS Apple Silicon or Linux x64 (curl):**
+
+```sh
+case "$(uname -s):$(uname -m)" in
+  Darwin:arm64) asset_suffix="macos-arm64.tar.gz" ;;
+  Linux:x86_64) asset_suffix="ubuntu-x64.tar.gz" ;;
+  *) echo "No matching prebuilt CPU asset; see the llama.cpp releases page." >&2; exit 1 ;;
+esac
+
+asset_url="$(curl -fsSL 'https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=100' \
+  | python3 -c 'import json,sys; suffix=sys.argv[1]; releases=json.load(sys.stdin); print(next(a["browser_download_url"] for r in releases for a in r.get("assets",[]) if a["name"].endswith(suffix)))' "$asset_suffix")"
+curl -fL "$asset_url" -o llama.cpp.tar.gz
+mkdir -p llama.cpp
+tar -xzf llama.cpp.tar.gz -C llama.cpp
+```
+
+The archive may contain a subdirectory. Add the directory containing
+`llama-server` and `llama-bench` to your `PATH`, then restart Tensora Desktop.
+The latest official release page lists other platform and accelerator builds.
+
+## Option 1: Use the CLI
+
+Install Tensora from PyPI:
 
 ```sh
 python -m pip install --upgrade tensora-runtime
 tensora --help
 ```
 
-If your system uses the command `python3`, use that in the first line. If
-`tensora` is unavailable on PATH, use `python -m tensora` in its place.
-
-Replace `path/to/model.gguf` with the full path to your model:
+On systems where Python is named `python3`, use `python3 -m pip`. Replace
+`path/to/model.gguf` with the path to your model:
 
 ```sh
 tensora doctor "path/to/model.gguf"
+tensora optimize "path/to/model.gguf"
 tensora serve "path/to/model.gguf"
 ```
 
-Open [the local chat page](http://127.0.0.1:8080). For an OpenAI-compatible
-client, use `http://127.0.0.1:8080/v1` as the base URL. Press **Ctrl+C** in the
-terminal to stop the server.
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080) to use the local chat
+page. OpenAI-compatible clients can use `http://127.0.0.1:8080/v1`. Press
+**Ctrl+C** in the terminal to stop the server.
 
-To find faster generation settings on your machine, stop the server, run
-`tensora optimize "path/to/model.gguf"`, then start the server again.
-Tensora uses matching saved settings automatically.
+`doctor` checks the model and llama.cpp setup. `optimize` measures a small set
+of settings on your machine and saves the best result for that model. `serve`
+uses the saved profile when available. To skip calibration, run `serve` directly.
 
-## Install Tensora Desktop on Windows
+## Option 2: Use Tensora Desktop
 
-1. [Download the Windows x64 installer](https://github.com/pavansharan007/tensora/releases/download/v0.5.0/Tensora-Desktop-0.5.0-Windows-x64-Setup.exe)
-   and run the EXE. The installer includes Python and Qt. It installs for your
-   Windows account and offers an optional desktop shortcut.
-2. Open **Tensora Desktop** from the Start menu. Click **Choose GGUF** and select
-   your model file.
-3. Click **Check setup**. If the check cannot find llama.cpp, verify that
-   `llama-server --version` and `llama-bench --version` both work in a new
-   PowerShell window. Sign out and back in if the Start menu still uses the old
-   PATH.
-4. Click **Start server**, then **Open browser** to chat. Click **Stop server**
-   or close Tensora when you’re done.
+Download the build for your system from the
+[Tensora v0.6.0 release](https://github.com/pavansharan007/tensora/releases/tag/v0.6.0):
 
-**Calibrate** measures generation speed and saves the fastest tested
-configuration for this model and machine. **Benchmark chat** compares
-configurations and shows tokens per second, time to first output and total
-response time.
+| Platform | Download and install |
+| --- | --- |
+| Windows x64 | [Tensora Desktop v0.5.0 installer](https://github.com/pavansharan007/tensora/releases/tag/v0.5.0). Run the installer and open Tensora Desktop from the Start menu. |
+| macOS Apple Silicon (arm64) | [Tensora Desktop v0.6.0 ZIP](https://github.com/pavansharan007/tensora/releases/download/v0.6.0/Tensora-Desktop-0.6.0-macOS-arm64.zip). Extract the ZIP and move Tensora Desktop to Applications. |
+| Linux x86_64 | [Tensora Desktop v0.6.0 tar.gz](https://github.com/pavansharan007/tensora/releases/download/v0.6.0/Tensora-Desktop-0.6.0-Linux-x86_64.tar.gz). Extract it, run `./install.sh`, then launch Tensora Desktop from your app menu. |
 
-The installer is an unsigned desktop preview from the merged desktop changes
-in [PR #2](https://github.com/pavansharan007/tensora/pull/2). The
-[v0.5.0 release assets](https://github.com/pavansharan007/tensora/releases/tag/v0.5.0)
-include its SHA-256 checksum. To uninstall, open **Settings → Apps → Installed
-apps**. Your models, calibration profiles and desktop preferences stay on disk.
+The desktop app walks you through choosing a GGUF, checking llama.cpp,
+calibrating or benchmarking, and starting the local server. Use **Open browser**
+to chat, and **Stop server** when finished.
 
-### Run the desktop app from source
+The macOS preview is for Apple Silicon and is unsigned and not notarized. The
+Linux preview targets x86_64 and may need GUI libraries supplied by your
+Linux distribution. Windows currently uses the v0.5.0 installer. All desktop
+builds require separately installed llama.cpp and a local GGUF model; they do
+not include model weights.
 
-In a checkout of this repository with Python and llama.cpp installed:
+## License
 
-```powershell
-python -m pip install ".[desktop]"
-tensora-desktop
-```
-
-### Build the Windows installer
-
-Use x64 Python 3.13 and [Inno Setup](https://jrsoftware.org/inno-setup/downloads).
-From the repository checkout:
-
-```powershell
-py -3.13 -m venv .tensora-local\installer-env
-$python = (Resolve-Path .tensora-local\installer-env\Scripts\python.exe).Path
-& $python -m pip install ".[desktop]" "PySide6-Essentials==6.12.1" "PyInstaller==6.22.3"
-.\packaging\windows\build.ps1 -Python $python -Iscc "C:\Path\To\ISCC.exe"
-```
-
-The build prints the SHA-256 hash and writes the installer to
-`.tensora-local/windows-installer`.
-
-## Calibration
-
-```bash
-tensora optimize path/to/model.gguf --threads 4,8 --tokens 32 --repetitions 2
-tensora optimize path/to/model.gguf --no-gpu
-tensora serve path/to/model.gguf --backend cpu --threads 8
-```
-
-The default candidates use up to three CPU thread counts and up to two detected
-GPU devices with full layer offload. Each uses Flash Attention and measures
-single-stream decode with llama-bench. Failed candidates are reported and skipped.
-The highest mean tokens/sec wins. Short runs can be noisy. Calibration can take
-several minutes and uses the model and available compute resources.
-
-Profiles are stored under `~/.cache/tensora/profiles`. Set `TENSORA_HOME` or pass
-`--profile-dir DIR` to override the root. Pass the same directory to optimize and
-serve. Profiles match model path, size and modification time, host information,
-server executable path and file stamp, and detected device names. This is a
-lightweight identity check. Recalibrate after driver changes or changes to
-llama.cpp libraries. Keep server and bench from the same build.
-
-`plan` and `serve` use a matching profile automatically. Explicit `--backend` or
-`--threads` overrides bypass the profile. Use `--no-profile` to bypass it too.
-Calibration measures decode at zero initial context. Long prompts, concurrent
-requests and end-to-end chat latency can favor different settings. Profiles
-select the worker settings used by normal and adaptive serving.
-
-### Prompt-processing threads
-
-Tune prompt processing independently of generation on CPU:
-
-```bash
-tensora optimize model.gguf --threads 8 --threads-batch "8,10" --context 8192
-tensora serve model.gguf --backend cpu --threads 8 --threads-batch 10 --context 8192
-```
-
-This opt-in calibration runs a streamed edit prompt with Flash Attention on and
-compares time to first generated content, total latency and decode speed.
-It includes a baseline with the same count for both thread settings and reports
-the fastest median first-content time. Check the sample spread and decode speed
-before applying the result. It leaves saved decode profiles untouched. In
-`plan` and `serve`, `--threads-batch` can also override prompt processing while
-using the device and generation threads from a saved profile.
-
-## Adaptive serving (opt-in)
-
-Use a recent llama.cpp build with speculative decoding support. These examples
-use local files. Replace both paths with your own GGUFs.
-
-```bash
-tensora plan target.gguf --adaptive --draft small.gguf
-tensora serve target.gguf --adaptive --draft small.gguf
-tensora serve target.gguf --adaptive
-```
-
-Run one server at a time. The last example enables lookup without a draft.
-Use model `tensora-local` at `http://127.0.0.1:8080/v1`. The loopback-only gateway
-supports JSON and SSE chat completions. It has no authentication. Send the full
-conversation with each request. Use `/adaptive/status` to inspect metrics and
-`X-Optimizer-Task` and `X-Optimizer-Mode` response headers for actual routing.
-
-- English intent patterns route ordinary chat to normal decoding, generating
-  code to a draft when supplied, and editing substantial supplied code to
-  n-gram lookup. Classification can be wrong. No model family is hardcoded.
-- Draft checks compare the GGUF tokenizer fields, including ordered token bytes.
-  Padding IDs can differ in this single-slot setup. Matching metadata is a
-  preliminary check only. Use a smaller compatible model. Unsupported worker
-  launches fall back to normal decoding. A partial stream is never retried.
-- The server runs one worker to limit memory. Changing mode reloads it and
-  discards its prompt cache. Tensora keeps the base worker for requests capped
-  below 128 tokens while speculative performance is unknown. Longer requests
-  can try a speculative worker.
-- With measurements available, Tensora estimates response time for base and
-  speculative decoding using the token limit, decode speed, observed response
-  overhead, and the reload cost for each mode. It estimates 256 tokens when
-  the client supplies no positive limit. The first trial can be slower.
-- Replies of at least 48 generated tokens update local statistics. Low acceptance
-  (below 60% of at least 12 proposals) or no proposals in 96 tokens pauses
-  speculation for three qualifying requests of that type. A baseline probe
-  follows eight speculative samples if a baseline for that workload is still
-  missing. The adaptive JSON next to calibration profiles stores timings and
-  counts only. Stop the server and move that file to reset.
-- Verified on Windows x64 with llama.cpp b13171 and a Qwen3.5 4B/0.8B pair.
-  Other architectures and platforms need live validation.
-
-## Setup diagnostics and benchmarks
-
-```powershell
-tensora doctor model.gguf --server path/to/llama-server --bench path/to/llama-bench
-tensora optimize model.gguf
-tensora benchmark model.gguf --output benchmark.json
-tensora benchmark model.gguf --draft small.gguf --workload code --tokens 128
-```
-
-Use the same server build and profile directory for calibration and benchmarking.
-The benchmark runs one server at a time with the same model, context, prompts,
-sampling settings and token limit. It compares llama.cpp defaults, Tensora's
-saved calibration when available, and adaptive serving. Pass a compatible draft
-model to exercise draft decoding. The adaptive run starts with a fresh policy
-and records the route used for each request.
-
-The JSON includes per-request and median decode speed, time to first generated
-content and total request latency. Initial model startup is recorded separately.
-Any adaptive model reload during a request is included in its latency.
-Compare completion counts and finish reasons alongside latency. Prompt caching
-is disabled, and the first request for each workload is included. Increase
-repetitions for a more stable comparison. The report omits file paths,
-prompt text and model outputs.
-
-## Development
-
-```bash
-python -m pip install -e .
-python -m unittest discover -s tests -v
-```
-
-Optional live server test with a local model:
-
-```powershell
-$env:TENSORA_TEST_MODEL = "D:\\models\\model.gguf"
-python tests/smoke_server.py
-```
-
-Tensora reads GGUF v2/v3 metadata without loading weights. Model and backend
-support depend on llama.cpp. Tensora does not download models.
-
-For a live adaptive CPU smoke test, set both `TENSORA_TEST_MODEL` and
-`TENSORA_TEST_DRAFT`, then run `python tests/smoke_adaptive.py`.
-
-### macOS and Linux desktop preview
-
-Download the `Tensora-Desktop-0.6.0-macOS-arm64.zip` or
-`Tensora-Desktop-0.6.0-Linux-x86_64.tar.gz` preview from the
-[v0.6.0 release](https://github.com/pavansharan007/tensora/releases/tag/v0.6.0).
-The macOS app is for Apple Silicon and is unsigned and not notarized; move it to
-Applications after extracting. On Linux, extract the archive and run
-`./install.sh`; `./uninstall.sh` removes the per-user app. Read
-[the preview notes](packaging/desktop/README.md) before use.
-
-Both bundles still require a separately installed llama.cpp build and a local
-GGUF model. They do not include model files. Linux hosts may need GUI libraries
-provided by their distribution.
+MIT
