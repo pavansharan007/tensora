@@ -21,7 +21,7 @@ try {
 
     New-Item -ItemType Directory -Path $state -Force | Out-Null
     & $Python -m PyInstaller --noconfirm --clean --onedir --windowed --noupx --name $name `
-        --distpath $dist --workpath (Join-Path $state 'work') --specpath $state `
+        --collect-data tensora --distpath $dist --workpath (Join-Path $state 'work') --specpath $state `
         (Join-Path $PSScriptRoot 'desktop_launcher.py')
     if ($LASTEXITCODE -ne 0) { throw 'PyInstaller failed.' }
 

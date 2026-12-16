@@ -1,7 +1,16 @@
-# Tensora
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./src/tensora/assets/logo-white.svg">
+    <img src="./src/tensora/assets/logo-black.svg" alt="" width="128" height="128">
+  </picture>
+</div>
 
-Run local GGUF models with llama.cpp. Tensora checks your setup, measures
-settings on your hardware and starts a local chat server.
+<h1 align="center">Tensora</h1>
+
+<p align="center"><strong>Run local GGUF models with llama.cpp</strong></p>
+
+Tensora checks your setup, measures settings on your hardware and starts a
+local chat server.
 
 | If you want to… | Install |
 | --- | --- |
