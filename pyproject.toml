@@ -19,6 +19,12 @@ classifiers = [
 ]
 dependencies = []
 
+[project.optional-dependencies]
+desktop = ["PySide6-Essentials>=6.8,<7"]
+
+[project.gui-scripts]
+tensora-desktop = "tensora.desktop:main"
+
 [project.urls]
 Repository = "https://github.com/pavansharan007/tensora"
 Issues = "https://github.com/pavansharan007/tensora/issues"

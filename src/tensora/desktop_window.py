@@ -1,0 +1,437 @@
+"""Qt presentation and process lifecycle for Tensora Desktop."""
+from functools import partial
+from pathlib import Path
+import sys
+
+from PySide6.QtCore import QProcess, QSettings, QThread, QTimer, Qt, QUrl, Signal, Slot
+from PySide6.QtGui import QDesktopServices, QTextCursor
+from PySide6.QtNetwork import QNetworkAccessManager, QNetworkProxy, QNetworkRequest
+from PySide6.QtWidgets import (
+    QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
+    QHeaderView, QPlainTextEdit, QProgressBar, QPushButton, QSpinBox,
+    QTableWidget, QTableWidgetItem, QVBoxLayout,
+)
+
+from . import desktop
+from .cancellation import Cancellation, Cancelled
+
+
+STYLE = """
+QMainWindow, QFrame#workspace { background: #11171e; }
+QWidget { color: #e4edf5; font-size: 14px; }
+QLabel#title { font-size: 30px; font-weight: bold; }
+QLabel#muted { color: #a4b4c3; }
+QLabel#status { color: #99e3c9; font-weight: bold; }
+QFrame#panel { background: #19232e; border: 1px solid #334352; border-radius: 10px; }
+QPushButton, QSpinBox, QPlainTextEdit {
+    background: #202d3a; border: 1px solid #405468; border-radius: 5px; padding: 7px;
+}
+QPushButton { padding: 8px 13px; }
+QPushButton:hover { background: #2b3d4d; }
+QPushButton:focus, QSpinBox:focus { border-color: #92dcc2; }
+QPushButton#primary { background: #98e3c6; color: #132920; font-weight: bold; }
+QPushButton#primary:hover { background: #b2efd8; }
+QPushButton:disabled, QPushButton#primary:disabled, QSpinBox:disabled {
+    color: #8b9aaa; background: #202a34; border-color: #334352;
+}
+QPlainTextEdit, QTableWidget { background: #101820; }
+QHeaderView::section { background: #202d3a; color: #e4edf5; padding: 6px; border: none; }
+QTableWidget { gridline-color: #334352; border: 1px solid #334352; }
+QProgressBar { background: #202d3a; border: 0; border-radius: 2px; }
+QProgressBar::chunk { background: #98e3c6; }
+"""
+
+
+class Job(QThread):
+    progress = Signal(str)
+
+    def __init__(self, work, on_result, parent, cancellable):
+        super().__init__(parent)
+        self.work = work
+        self.on_result = on_result
+        self.cancellation = Cancellation() if cancellable else None
+        self.cancelling = False
+        self.cancelled = False
+        self.result = None
+        self.error = None
+
+    def run(self):
+        try:
+            options = {"cancellation": self.cancellation} if self.cancellation is not None else {}
+            self.result = self.work(progress=self.progress.emit, **options)
+        except Cancelled:
+            self.cancelled = True
+        except Exception as exc:
+            self.error = str(exc) or type(exc).__name__
+
+
+class Window(QMainWindow):
+    def __init__(self, preferences=None):
+        super().__init__()
+        self.preferences = preferences if preferences is not None else QSettings("Tensora", "Desktop")
+        self.close_after_job = False
+        self.model = None
+        self.job = None
+        self.endpoint = None
+        self.health = None
+        self.ready = False
+        self.stopping = False
+        self.timed_out = False
+        self.setWindowTitle("Tensora Desktop")
+        self.resize(820, 610)
+        self.setMinimumSize(710, 540)
+
+        self.server = QProcess(self)
+        self.server.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self.server.readyReadStandardOutput.connect(self.read_server_output)
+        self.server.finished.connect(self.server_finished)
+        self.server.errorOccurred.connect(self.server_error)
+        self.server.started.connect(self.poll_health)
+        self.network = QNetworkAccessManager(self)
+        self.network.setProxy(QNetworkProxy(QNetworkProxy.ProxyType.NoProxy))
+        self.poll = QTimer(self, interval=400)
+        self.poll.timeout.connect(self.poll_health)
+        self.startup = QTimer(self, interval=180000, singleShot=True)
+        self.startup.timeout.connect(self.startup_timeout)
+        self.shutdown = QTimer(self, interval=1500, singleShot=True)
+        self.shutdown.timeout.connect(self.server.kill)
+
+        root = QFrame(objectName="workspace")
+        layout = QVBoxLayout(root)
+        layout.setContentsMargins(26, 24, 26, 24)
+        layout.setSpacing(14)
+        layout.addWidget(self.label("Tensora Desktop", "title"))
+        layout.addWidget(self.label("Local model setup and performance   /   llama.cpp", "muted"))
+
+        panel = QFrame(objectName="panel")
+        model_layout = QVBoxLayout(panel)
+        model_layout.setContentsMargins(16, 13, 16, 13)
+        picker = QHBoxLayout()
+        self.model_name = self.label("No model selected")
+        self.model_name.setWordWrap(True)
+        self.choose = self.button("Choose GGUF…", self.select_model)
+        picker.addWidget(self.model_name, 1)
+        picker.addWidget(self.choose)
+        model_layout.addLayout(picker)
+
+        settings = QHBoxLayout()
+        self.context = QSpinBox(minimum=512, maximum=262144, singleStep=512, value=8192)
+        self.port = QSpinBox(minimum=1024, maximum=65535, value=8080)
+        context_label = self.label("&Context tokens", "muted")
+        context_label.setBuddy(self.context)
+        port_label = self.label("Local &port", "muted")
+        port_label.setBuddy(self.port)
+        settings.addWidget(context_label)
+        settings.addWidget(self.context)
+        settings.addSpacing(18)
+        settings.addWidget(port_label)
+        settings.addWidget(self.port)
+        settings.addStretch()
+        model_layout.addLayout(settings)
+        layout.addWidget(panel)
+
+        actions = QHBoxLayout()
+        self.check_button = self.button("Check setup", self.check)
+        self.calibrate_button = self.button("Calibrate", self.calibrate)
+        self.benchmark_button = self.button("Benchmark chat", self.compare)
+        self.start_button = self.button("Start server", self.launch)
+        self.start_button.setObjectName("primary")
+        self.stop_button = self.button("Stop server", self.stop_work)
+        self.open_button = self.button("Open browser", self.open_server)
+        for button in (
+            self.check_button, self.calibrate_button, self.benchmark_button,
+            self.start_button, self.stop_button, self.open_button,
+        ):
+            actions.addWidget(button)
+        actions.addStretch()
+        layout.addLayout(actions)
+
+        self.status = self.label("Choose a local GGUF to get started.", "status")
+        self.status.setWordWrap(True)
+        self.summary = self.label("")
+        self.summary.setWordWrap(True)
+        self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layout.addWidget(self.status)
+        layout.addWidget(self.summary)
+        self.progress_bar = QProgressBar(minimum=0, maximum=0, textVisible=False)
+        self.progress_bar.setFixedHeight(5)
+        self.progress_bar.hide()
+        layout.addWidget(self.progress_bar)
+
+        self.results = QTableWidget(0, 4)
+        self.results.setHorizontalHeaderLabels(("Configuration", "Tokens/s", "First output (s)", "Total (s)"))
+        self.results.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.results.verticalHeader().hide()
+        self.results.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.results.hide()
+        layout.addWidget(self.results)
+        layout.addWidget(self.label("Activity", "muted"))
+        self.activity = QPlainTextEdit(readOnly=True)
+        self.activity.setAccessibleName("Activity log")
+        self.activity.document().setMaximumBlockCount(500)
+        layout.addWidget(self.activity, 1)
+        self.setCentralWidget(root)
+        self.restore_settings()
+        self.context.valueChanged.connect(lambda value: self.preferences.setValue("context", value))
+        self.port.valueChanged.connect(lambda value: self.preferences.setValue("port", value))
+        self.refresh_controls()
+
+    def restore_settings(self):
+        for key, control in (("context", self.context), ("port", self.port)):
+            try:
+                value = self.preferences.value(key, control.value(), type=int)
+                if control.minimum() <= value <= control.maximum():
+                    control.setValue(value)
+            except (TypeError, ValueError, OverflowError):
+                pass
+        path = self.preferences.value("model", "", type=str)
+        if path:
+            if Path(path).is_file():
+                self.set_model(path)
+            else:
+                self.status.setText("The last model is unavailable. Choose a local GGUF.")
+
+    @staticmethod
+    def label(text, name=""):
+        label = QLabel(text, objectName=name)
+        label.setTextFormat(Qt.TextFormat.PlainText)
+        return label
+
+    @staticmethod
+    def button(text, callback):
+        button = QPushButton(text)
+        button.clicked.connect(callback)
+        return button
+
+    def refresh_controls(self):
+        serving = self.server.state() != QProcess.ProcessState.NotRunning
+        idle = self.job is None and not serving
+        for control in (self.choose, self.context, self.port):
+            control.setEnabled(idle)
+        for button in (self.check_button, self.calibrate_button, self.benchmark_button, self.start_button):
+            button.setEnabled(idle and self.model is not None)
+        if self.job is not None and self.job.cancellation is not None:
+            self.stop_button.setText("Cancelling…" if self.job.cancelling else "Cancel")
+            self.stop_button.setEnabled(not self.job.cancelling)
+        else:
+            self.stop_button.setText("Stop server")
+            self.stop_button.setEnabled(serving and not self.stopping)
+        self.open_button.setEnabled(serving and self.ready and not self.stopping)
+
+    def select_model(self):
+        directory = str(Path(self.model).parent) if self.model else str(Path.home())
+        path, _ = QFileDialog.getOpenFileName(self, "Choose a local model", directory, "GGUF models (*.gguf)")
+        if path:
+            self.set_model(path)
+
+    def set_model(self, path):
+        self.model = path
+        self.preferences.setValue("model", path)
+        self.results.hide()
+        self.model_name.setText(Path(path).name)
+        self.model_name.setToolTip(path)
+        self.status.setText("Model selected")
+        self.summary.clear()
+        self.activity.clear()
+        self.refresh_controls()
+
+    def start_job(self, title, work, on_result, *, cancellable=False):
+        self.status.setText(title)
+        self.summary.clear()
+        self.activity.clear()
+        self.results.hide()
+        self.progress_bar.show()
+        self.job = Job(work, on_result, self, cancellable)
+        self.job.progress.connect(self.show_progress)
+        self.job.finished.connect(self.finish_job)
+        self.refresh_controls()
+        self.job.start()
+
+    @Slot(str)
+    def show_progress(self, message):
+        self.activity.appendPlainText(message)
+        if self.job is not None and not self.job.cancelling:
+            self.summary.setText(message)
+
+    def stop_work(self):
+        if self.job is None:
+            self.stop_server()
+        elif self.job.cancellation is not None and not self.job.cancelling:
+            self.job.cancelling = True
+            self.status.setText("Cancelling operation…")
+            self.summary.setText("Waiting for the runtime to stop.")
+            self.job.cancellation.cancel()
+            self.refresh_controls()
+
+    @Slot()
+    def finish_job(self):
+        job, self.job = self.job, None
+        self.progress_bar.hide()
+        if job.cancelled:
+            self.show_result(("Operation cancelled", ""))
+        elif job.error is None:
+            job.on_result(job.result)
+        else:
+            self.activity.appendPlainText(job.error)
+            self.show_result(("Operation failed", job.error))
+        job.deleteLater()
+        self.refresh_controls()
+        if self.close_after_job:
+            QTimer.singleShot(0, self.close)
+
+    def show_result(self, result):
+        status, summary = result
+        self.status.setText(status)
+        self.summary.setText(summary)
+
+    def check(self):
+        self.start_job("Checking local setup…", partial(desktop.check, self.model), self.show_result)
+
+    def calibrate(self):
+        self.start_job("Calibrating generation speed…", partial(desktop.calibrate, self.model),
+                       self.show_result, cancellable=True)
+
+    def compare(self):
+        work = partial(desktop.compare, self.model, self.context.value())
+        self.start_job("Benchmarking chat…", work, self.show_benchmark, cancellable=True)
+
+    def show_benchmark(self, rows):
+        self.show_result(("Chat benchmark complete", "Median results from two requests per configuration."))
+        self.results.setRowCount(len(rows))
+        for index, row in enumerate(rows):
+            for column, value in enumerate(row):
+                item = QTableWidgetItem(value)
+                if column:
+                    item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+                self.results.setItem(index, column, item)
+        self.results.setFixedHeight(
+            self.results.horizontalHeader().sizeHint().height()
+            + self.results.verticalHeader().length() + 2 * self.results.frameWidth() + 2
+        )
+        self.results.show()
+
+    def launch(self):
+        port = self.port.value()
+        work = partial(desktop.prepare_server, self.model, self.context.value(), port)
+        self.start_job("Preparing server…", work, partial(self.start_server, port))
+
+    def start_server(self, port, plan):
+        self.endpoint = f"http://127.0.0.1:{port}"
+        self.stopping = False
+        self.timed_out = False
+        self.ready = False
+        self.status.setText("Loading model…")
+        self.progress_bar.show()
+        profile = "Saved calibration applied" if plan["profile_applied"] else "Default runtime settings"
+        self.summary.setText(f"{profile}   ·   {self.endpoint}")
+        program, *args = plan["argv"]
+        self.startup.start()
+        self.poll.start()
+        self.server.start(program, args)
+
+    def read_server_output(self):
+        output = bytes(self.server.readAllStandardOutput()).decode("utf-8", errors="replace")
+        cursor = self.activity.textCursor()
+        cursor.movePosition(QTextCursor.MoveOperation.End)
+        cursor.insertText(output)
+        self.activity.setTextCursor(cursor)
+
+    def poll_health(self):
+        if self.health is not None or self.server.state() != QProcess.ProcessState.Running:
+            return
+        request = QNetworkRequest(QUrl(f"{self.endpoint}/health"))
+        request.setAttribute(
+            QNetworkRequest.Attribute.RedirectPolicyAttribute,
+            QNetworkRequest.RedirectPolicy.ManualRedirectPolicy,
+        )
+        request.setTransferTimeout(1000)
+        reply = self.network.get(request)
+        self.health = reply
+        reply.finished.connect(partial(self.health_finished, reply))
+
+    def health_finished(self, reply):
+        if reply is self.health:
+            self.health = None
+            if reply.attribute(QNetworkRequest.Attribute.HttpStatusCodeAttribute) == 200:
+                self.ready = True
+                self.poll.stop()
+                self.startup.stop()
+                self.progress_bar.hide()
+                self.status.setText("Server ready")
+                self.refresh_controls()
+        reply.deleteLater()
+
+    def stop_health(self):
+        self.poll.stop()
+        self.startup.stop()
+        if self.health is not None:
+            reply, self.health = self.health, None
+            reply.abort()
+        self.ready = False
+
+    def startup_timeout(self):
+        self.timed_out = True
+        self.activity.appendPlainText("The server did not report readiness within 3 minutes.")
+        self.stop_server()
+
+    def stop_server(self):
+        self.stopping = True
+        self.stop_health()
+        self.status.setText("Stopping server…")
+        self.shutdown.start()
+        self.server.terminate()
+        self.refresh_controls()
+
+    def server_finished(self, code, exit_status):
+        self.read_server_output()
+        self.stop_health()
+        self.shutdown.stop()
+        self.progress_bar.hide()
+        if self.timed_out:
+            status = "Server startup timed out. See Activity for details."
+        elif self.stopping:
+            status = "Server stopped"
+        else:
+            status = f"Server exited (code {code}). See Activity for details."
+        self.show_result((status, ""))
+        self.refresh_controls()
+
+    def server_error(self, error):
+        if error == QProcess.ProcessError.FailedToStart:
+            self.stop_health()
+            self.shutdown.stop()
+            self.progress_bar.hide()
+            self.show_result(("Could not start llama-server", self.server.errorString()))
+            self.refresh_controls()
+
+    def open_server(self):
+        if self.ready:
+            QDesktopServices.openUrl(QUrl(self.endpoint))
+
+    def closeEvent(self, event):
+        if self.job is not None:
+            if self.job.cancellation is not None:
+                self.close_after_job = True
+                self.stop_work()
+            else:
+                self.activity.appendPlainText("Wait for the current operation to finish before closing.")
+            event.ignore()
+            return
+        if self.server.state() != QProcess.ProcessState.NotRunning:
+            self.stop_server()
+            if not self.server.waitForFinished(1600):
+                self.server.kill()
+                if not self.server.waitForFinished(1000):
+                    event.ignore()
+                    return
+        self.preferences.sync()
+        super().closeEvent(event)
+
+
+def run():
+    app = QApplication(sys.argv[:1])
+    app.setStyle("Fusion")
+    app.setStyleSheet(STYLE)
+    window = Window()
+    window.show()
+    return app.exec()

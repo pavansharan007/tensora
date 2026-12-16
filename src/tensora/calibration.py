@@ -1,4 +1,5 @@
 """Bounded decode calibration and hardware-specific profiles."""
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -59,12 +60,29 @@ def candidates(host, devices, threads=None, gpu=True):
     return configs
 
 
-def measure(bench, model, config, tokens, repetitions):
+def measure(bench, model, config, tokens, repetitions, *, cancellation=None):
     args = [bench, "--offline", "-m", str(Path(model).resolve()), "-p", "0",
             "-n", str(tokens), "-r", str(repetitions), "-t", str(config["threads"]),
             "-dev", config["device"], "-ngl", str(config["gpu_layers"]),
             "-fa", config["flash"], "-o", "jsonl"]
-    run = subprocess.run(args, capture_output=True, text=True, timeout=300)
+    if cancellation is None:
+        run = subprocess.run(args, capture_output=True, text=True, timeout=300,
+                             creationflags=llamacpp.NO_CONSOLE)
+    else:
+        process = cancellation.start(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                     text=True, creationflags=llamacpp.NO_CONSOLE)
+        try:
+            with process:
+                try:
+                    stdout, stderr = process.communicate(timeout=300)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.communicate()
+                    raise
+                cancellation.check()
+                run = subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
+        finally:
+            cancellation.release(process)
     if run.returncode:
         raise ValueError((run.stderr or run.stdout)[-1200:])
     rows = [json.loads(line) for line in run.stdout.splitlines() if line.strip()]
@@ -81,16 +99,19 @@ def measure(bench, model, config, tokens, repetitions):
 
 
 def optimize(model, server=None, bench=None, threads=None, gpu=True, tokens=32,
-             repetitions=2, directory=None, progress=print):
+             repetitions=2, directory=None, progress=print, *, cancellation=None):
     if not 8 <= tokens <= 512 or not 1 <= repetitions <= 5:
         raise ValueError("Use 8–512 tokens and 1–5 repetitions")
     ident = identity(model, server)
     exe = locate_bench(bench)
     results, failures = [], []
-    for config in candidates(ident["host"], ident["devices"], threads, gpu):
-        progress(f"Benchmarking {config}")
+    configs = candidates(ident["host"], ident["devices"], threads, gpu)
+    measure_options = {"cancellation": cancellation} if cancellation is not None else {}
+    for index, config in enumerate(configs, 1):
+        device = "CPU" if config["device"] == "none" else config["device"]
+        progress(f"Candidate {index}/{len(configs)} · {device} · {config['threads']} threads")
         try:
-            results.append(measure(exe, model, config, tokens, repetitions))
+            results.append(measure(exe, model, config, tokens, repetitions, **measure_options))
         except (ValueError, OSError, subprocess.SubprocessError) as exc:
             failures.append({"config": config, "error": str(exc)})
             progress(f"Skipped: {exc}")
@@ -109,7 +130,8 @@ def optimize(model, server=None, bench=None, threads=None, gpu=True, tokens=32,
         tmp = Path(f.name)
         json.dump(profile, f, indent=2)
     try:
-        tmp.replace(path)
+        with cancellation.pending() if cancellation is not None else nullcontext():
+            tmp.replace(path)
     finally:
         tmp.unlink(missing_ok=True)
     return path, profile
