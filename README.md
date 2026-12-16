@@ -82,13 +82,13 @@ uses the saved profile when available. To skip calibration, run `serve` directly
 ## Option 2: Use Tensora Desktop
 
 Download the build for your system from the
-[Tensora v0.6.0 release](https://github.com/pavansharan007/tensora/releases/tag/v0.6.0):
+[Tensora v0.7.0 release](https://github.com/pavansharan007/tensora/releases/tag/v0.7.0):
 
 | Platform | Download and install |
 | --- | --- |
-| Windows x64 | [Tensora Desktop v0.6.0 installer](https://github.com/pavansharan007/tensora/releases/download/v0.6.0/Tensora-Desktop-0.6.0-Windows-x64-Setup.exe). Run the installer and open Tensora Desktop from the Start menu. |
-| macOS Apple Silicon (arm64) | [Tensora Desktop v0.6.0 ZIP](https://github.com/pavansharan007/tensora/releases/download/v0.6.0/Tensora-Desktop-0.6.0-macOS-arm64.zip). Extract the ZIP and move Tensora Desktop to Applications. |
-| Linux x86_64 | [Tensora Desktop v0.6.0 tar.gz](https://github.com/pavansharan007/tensora/releases/download/v0.6.0/Tensora-Desktop-0.6.0-Linux-x86_64.tar.gz). Extract it, run `./install.sh`, then launch Tensora Desktop from your app menu. |
+| Windows x64 | [Tensora Desktop v0.7.0 installer](https://github.com/pavansharan007/tensora/releases/download/v0.7.0/Tensora-Desktop-0.7.0-Windows-x64-Setup.exe). Run the installer and open Tensora Desktop from the Start menu. |
+| macOS Apple Silicon (arm64) | [Tensora Desktop v0.7.0 ZIP](https://github.com/pavansharan007/tensora/releases/download/v0.7.0/Tensora-Desktop-0.7.0-macOS-arm64.zip). Extract the ZIP and move Tensora Desktop to Applications. |
+| Linux x86_64 | [Tensora Desktop v0.7.0 tar.gz](https://github.com/pavansharan007/tensora/releases/download/v0.7.0/Tensora-Desktop-0.7.0-Linux-x86_64.tar.gz). Extract it, run `./install.sh`, then launch Tensora Desktop from your app menu. |
 
 The desktop app walks you through choosing a GGUF, checking llama.cpp,
 calibrating or benchmarking, and starting the local server. Use **Open browser**
