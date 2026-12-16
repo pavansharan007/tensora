@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0
+
+- Add native macOS Apple Silicon and Linux x86_64 Tensora Desktop preview bundles.
+- Include Linux per-user installation and removal scripts, application menu integration, and license notices.
+- Build and smoke-launch the desktop previews on native CI runners.
+
 ## 0.5.0
 
 - Add independent prompt-processing threads to planning and serving.
