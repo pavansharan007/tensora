@@ -17,10 +17,14 @@ def run(args, **kwargs):
 
 
 def render_icon(work):
+    import os
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     from PySide6.QtCore import Qt, QRectF
-    from PySide6.QtGui import QColor, QPainter, QPixmap
+    from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPixmap
     from PySide6.QtSvg import QSvgRenderer
 
+    application = QGuiApplication([])
     renderer = QSvgRenderer(str(REPO / "src" / "tensora" / "assets" / "logo-white.svg"))
     iconset = work / "tensora.iconset"
     iconset.mkdir(parents=True, exist_ok=True)
