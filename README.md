@@ -1,60 +1,97 @@
 # Tensora
 
-A local GGUF runtime manager for llama.cpp. Inspect models, calibrate a small set
-of configurations, and launch an OpenAI-compatible llama-server.
+Run local GGUF models with llama.cpp. Tensora checks your setup, measures
+settings on your hardware and starts a local chat server.
 
-## Quick start
+| If you want to… | Install |
+| --- | --- |
+| Run Tensora from a terminal or script on Windows, macOS or Linux | [Tensora CLI from PyPI](#install-the-cli) |
+| Choose a model and run it from a Windows app | [Tensora Desktop for Windows x64](#install-tensora-desktop-on-windows) |
 
-Install from a checkout of this repository, then point Tensora at a local GGUF.
+## Before you start
 
-```bash
-python -m pip install .
-tensora inspect model.gguf
-tensora optimize model.gguf
-tensora serve model.gguf
+Both editions use llama.cpp to run models. Install a recent build with
+**llama-server** and **llama-bench** from the same version, and have a local
+GGUF model file ready. Check that your llama.cpp build supports the model.
+
+On Windows, you can install llama.cpp from PowerShell:
+
+```powershell
+winget install --id ggml.llamacpp --exact
 ```
 
-For adaptive decoding, add `--adaptive` and optionally `--draft small.gguf`.
-Connect clients to `http://127.0.0.1:8080/v1`. Tensora requires a separately
-installed llama.cpp build and local model files. No model weights are bundled.
+Open a new PowerShell window afterward so it picks up your updated PATH.
+On macOS and Linux, get a build for your platform from the
+[llama.cpp releases](https://github.com/ggml-org/llama.cpp/releases) and put
+both executables on PATH.
 
-## Windows desktop preview
+## Install the CLI
 
-The Windows x64 installer bundles Python and Qt and installs per user. Open
-**Tensora Desktop** from the Start menu or select the optional desktop shortcut
-during installation. Install llama.cpp separately (for example, with
-`winget install --id ggml.llamacpp --exact`) and have a local GGUF available.
+Install Python 3.10 or later, then install
+[tensora-runtime](https://pypi.org/project/tensora-runtime/) and check the
+command is available:
 
-From a source checkout with Python and llama.cpp installed, run these once
-in PowerShell. Use the same environment for both commands.
+```sh
+python -m pip install --upgrade tensora-runtime
+tensora --help
+```
+
+If your system uses the command `python3`, use that in the first line. If
+`tensora` is unavailable on PATH, use `python -m tensora` in its place.
+
+Replace `path/to/model.gguf` with the full path to your model:
+
+```sh
+tensora doctor "path/to/model.gguf"
+tensora serve "path/to/model.gguf"
+```
+
+Open [the local chat page](http://127.0.0.1:8080). For an OpenAI-compatible
+client, use `http://127.0.0.1:8080/v1` as the base URL. Press **Ctrl+C** in the
+terminal to stop the server.
+
+To find faster generation settings on your machine, stop the server, run
+`tensora optimize "path/to/model.gguf"`, then start the server again.
+Tensora uses matching saved settings automatically.
+
+## Install Tensora Desktop on Windows
+
+1. [Download the Windows x64 installer](https://github.com/pavansharan007/tensora/releases/download/v0.5.0/Tensora-Desktop-0.5.0-Windows-x64-Setup.exe)
+   and run the EXE. The installer includes Python and Qt. It installs for your
+   Windows account and offers an optional desktop shortcut.
+2. Open **Tensora Desktop** from the Start menu. Click **Choose GGUF** and select
+   your model file.
+3. Click **Check setup**. If the check cannot find llama.cpp, verify that
+   `llama-server --version` and `llama-bench --version` both work in a new
+   PowerShell window. Sign out and back in if the Start menu still uses the old
+   PATH.
+4. Click **Start server**, then **Open browser** to chat. Click **Stop server**
+   or close Tensora when you’re done.
+
+**Calibrate** measures generation speed and saves the fastest tested
+configuration for this model and machine. **Benchmark chat** compares
+configurations and shows tokens per second, time to first output and total
+response time.
+
+The installer is an unsigned desktop preview from the merged desktop changes
+in [PR #2](https://github.com/pavansharan007/tensora/pull/2). The
+[v0.5.0 release assets](https://github.com/pavansharan007/tensora/releases/tag/v0.5.0)
+include its SHA-256 checksum. To uninstall, open **Settings → Apps → Installed
+apps**. Your models, calibration profiles and desktop preferences stay on disk.
+
+### Run the desktop app from source
+
+In a checkout of this repository with Python and llama.cpp installed:
 
 ```powershell
 python -m pip install ".[desktop]"
 tensora-desktop
 ```
 
-Choose a local GGUF and use **Check setup** to inspect the model header,
-llama.cpp executables and compute devices. **Calibrate** measures generation
-speed and saves the winning configuration in the same profile cache used by
-the CLI. **Benchmark chat** compares default, calibrated (if available) and
-adaptive settings using two 64-token requests per configuration. The result table shows median decode speed, time to first output and total time.
-Calibration and benchmarking show progress as they run. Use **Cancel** to stop
-either job. The app remembers your last model, context size and local port.
-
-**Start server** uses a matching saved profile when available. The server binds
-to the selected loopback port. Once it is ready, **Open browser** opens the
-llama.cpp web interface. **Stop** or close Tensora to shut down its server.
-Use `TENSORA_SERVER` and `TENSORA_BENCH` to point to custom executables.
-
-This desktop preview targets Windows with llama.cpp. macOS and Linux validation
-and support for Ollama and LM Studio are planned separately.
-
 ### Build the Windows installer
 
-Use an x64 Windows Python 3.13 environment and install
-[Inno Setup](https://jrsoftware.org/inno-setup/downloads). From the checkout,
-create a dedicated build environment and pass the path to its Python and to
-the Inno Setup compiler:
+Use x64 Python 3.13 and [Inno Setup](https://jrsoftware.org/inno-setup/downloads).
+From the repository checkout:
 
 ```powershell
 py -3.13 -m venv .tensora-local\installer-env
@@ -63,29 +100,8 @@ $python = (Resolve-Path .tensora-local\installer-env\Scripts\python.exe).Path
 .\packaging\windows\build.ps1 -Python $python -Iscc "C:\Path\To\ISCC.exe"
 ```
 
-The script writes the unsigned installer and prints its SHA-256 hash. Build
-outputs are under `.tensora-local/windows-installer`. Uninstall through
-**Settings → Apps → Installed apps**. Models, calibration profiles and app
-preferences stay on disk.
-
-## Requirements
-
-Python 3.10+, `llama-server` and `llama-bench` from the same llama.cpp build.
-Install the executables on PATH or pass `--server` and `--bench` to optimize.
-
-```bash
-python -m pip install -e .
-tensora hardware
-tensora inspect path/to/model.gguf
-tensora devices
-tensora optimize path/to/model.gguf
-tensora plan path/to/model.gguf
-tensora serve path/to/model.gguf
-```
-
-Open http://127.0.0.1:8080 or connect to http://127.0.0.1:8080/v1.
-Use `TENSORA_SERVER` and `TENSORA_BENCH` to set executable paths.
-The server binds to loopback by default. Avoid exposing it to untrusted networks.
+The build prints the SHA-256 hash and writes the installer to
+`.tensora-local/windows-installer`.
 
 ## Calibration
 
