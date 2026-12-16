@@ -1,12 +1,14 @@
 """Collect installed dependency license texts for the installer."""
 from importlib.metadata import distribution
+import os
 from pathlib import Path
 import shutil
 import sys
 
 
 def main(destination):
-    shutil.copyfile(Path(sys.base_prefix) / "LICENSE.txt", destination / "CPython.txt")
+    python_license = Path(os.environ.get("TENSORA_PYTHON_LICENSE", Path(sys.base_prefix) / "LICENSE.txt"))
+    shutil.copyfile(python_license, destination / "CPython.txt")
     for name in ("PySide6-Essentials", "shiboken6", "pyinstaller"):
         package = distribution(name)
         license_dir = destination / name
