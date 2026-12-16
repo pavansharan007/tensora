@@ -8,7 +8,7 @@ from PySide6.QtGui import QColor, QDesktopServices, QFontDatabase, QIcon, QPaint
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkProxy, QNetworkRequest
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import (
-    QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
+    QApplication, QComboBox, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
     QHeaderView, QPlainTextEdit, QProgressBar, QPushButton, QSpinBox,
     QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
@@ -115,6 +115,7 @@ class Window(QMainWindow):
         self.preferences = preferences if preferences is not None else QSettings("Tensora", "Desktop")
         self.close_after_job = False
         self.model = None
+        self.external_ready = False
         self.job = None
         self.endpoint = None
         self.health = None
@@ -151,7 +152,7 @@ class Window(QMainWindow):
         heading = QVBoxLayout()
         heading.setSpacing(2)
         heading.addWidget(self.label("Tensora Desktop", "title"))
-        heading.addWidget(self.label("Local GGUF models with llama.cpp", "muted"))
+        heading.addWidget(self.label("Local models with llama.cpp and Ollama", "muted"))
         header = QHBoxLayout()
         header.setSpacing(12)
         header.addWidget(mark, alignment=Qt.AlignmentFlag.AlignVCenter)
@@ -162,6 +163,13 @@ class Window(QMainWindow):
         model_layout = QVBoxLayout(panel)
         model_layout.setContentsMargins(16, 16, 16, 16)
         model_layout.setSpacing(8)
+        provider_row = QHBoxLayout()
+        provider_row.addWidget(self.label("Provider", "section"))
+        self.provider = QComboBox()
+        self.provider.addItems(("llama.cpp", "Ollama"))
+        provider_row.addWidget(self.provider)
+        provider_row.addStretch()
+        model_layout.addLayout(provider_row)
         model_layout.addWidget(self.label("Model", "section"))
         picker = QHBoxLayout()
         picker.setSpacing(8)
@@ -171,6 +179,15 @@ class Window(QMainWindow):
         picker.addWidget(self.model_name, 1)
         picker.addWidget(self.choose)
         model_layout.addLayout(picker)
+        self.ollama_model = QComboBox()
+        self.ollama_model.setEditable(True)
+        self.ollama_model.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self.ollama_model.setPlaceholderText("Choose an installed Ollama model")
+        self.refresh_models = self.button("Refresh models", self.load_ollama_models)
+        ollama_picker = QHBoxLayout()
+        ollama_picker.addWidget(self.ollama_model, 1)
+        ollama_picker.addWidget(self.refresh_models)
+        model_layout.addLayout(ollama_picker)
 
         settings = QHBoxLayout()
         settings.setSpacing(8)
@@ -246,8 +263,55 @@ class Window(QMainWindow):
         layout.addWidget(self.activity, 1)
         self.setCentralWidget(root)
         self.restore_settings()
+        self.provider.currentTextChanged.connect(self.provider_changed)
+        self.provider_changed(self.provider.currentText())
+        self.provider.currentTextChanged.connect(lambda value: self.preferences.setValue("provider", value))
+        self.ollama_model.currentTextChanged.connect(lambda value: self.preferences.setValue("ollama_model", value))
         self.context.valueChanged.connect(lambda value: self.preferences.setValue("context", value))
-        self.port.valueChanged.connect(lambda value: self.preferences.setValue("port", value))
+        self.port.valueChanged.connect(self.save_port)
+        self.refresh_controls()
+
+    def save_port(self, value):
+        key = "ollama_port" if self.provider.currentText() == "Ollama" else "port"
+        self.preferences.setValue(key, value)
+
+    def provider_changed(self, provider):
+        ollama = provider == "Ollama"
+        self.model_name.setVisible(not ollama)
+        self.choose.setVisible(not ollama)
+        self.ollama_model.setVisible(ollama)
+        self.refresh_models.setVisible(ollama)
+        self.calibrate_button.setVisible(not ollama)
+        self.check_button.setText("Check Ollama" if ollama else "Check setup")
+        self.benchmark_button.setText("Benchmark model" if ollama else "Benchmark chat")
+        self.start_button.setText("Connect Ollama" if ollama else "Start server")
+        self.stop_button.setText("Disconnect" if ollama else "Stop server")
+        self.open_button.setText("Open API" if ollama else "Open browser")
+        self.port.setValue(self.preferences.value("ollama_port" if ollama else "port",
+                                                  11434 if ollama else 8080, type=int))
+        self.status.setText("Choose an installed Ollama model" if ollama else
+                            "Choose a GGUF to check setup or start a server")
+        self.refresh_controls()
+
+    def selected_model(self):
+        if self.provider.currentText() == "Ollama":
+            return self.ollama_model.currentText().strip()
+        return self.model
+
+    def load_ollama_models(self):
+        host = f"http://127.0.0.1:{self.port.value()}"
+        self.start_job("Finding installed Ollama models…", partial(desktop.ollama_models, host),
+                       self.populate_ollama_models)
+
+    def populate_ollama_models(self, models):
+        selected = self.ollama_model.currentText().strip()
+        self.ollama_model.clear()
+        self.ollama_model.addItems([item["name"] for item in models])
+        if selected:
+            self.ollama_model.setCurrentText(selected)
+        count = len(models)
+        self.show_result((f"Found {count} Ollama model(s)",
+                          "Select an installed model or enter its exact Ollama name."))
         self.refresh_controls()
 
     def restore_settings(self):
@@ -259,6 +323,8 @@ class Window(QMainWindow):
             except (TypeError, ValueError, OverflowError):
                 pass
         path = self.preferences.value("model", "", type=str)
+        self.ollama_model.setCurrentText(self.preferences.value("ollama_model", "", type=str))
+        self.provider.setCurrentText(self.preferences.value("provider", "llama.cpp", type=str))
         if path:
             if Path(path).is_file():
                 self.set_model(path)
@@ -278,17 +344,21 @@ class Window(QMainWindow):
         return button
 
     def refresh_controls(self):
-        serving = self.server.state() != QProcess.ProcessState.NotRunning
+        serving = self.server.state() != QProcess.ProcessState.NotRunning or self.external_ready
         idle = self.job is None and not serving
-        for control in (self.choose, self.context, self.port):
+        is_ollama = self.provider.currentText() == "Ollama"
+        controls = (self.choose, self.provider, self.ollama_model, self.refresh_models, self.context, self.port)
+        for control in controls:
             control.setEnabled(idle)
-        for button in (self.check_button, self.calibrate_button, self.benchmark_button, self.start_button):
-            button.setEnabled(idle and self.model is not None)
+        has_model = bool(self.selected_model())
+        for button in (self.check_button, self.benchmark_button, self.start_button):
+            button.setEnabled(idle and has_model)
+        self.calibrate_button.setEnabled(idle and self.model is not None and not is_ollama)
         if self.job is not None and self.job.cancellation is not None:
             self.stop_button.setText("Cancelling…" if self.job.cancelling else "Cancel")
             self.stop_button.setEnabled(not self.job.cancelling)
         else:
-            self.stop_button.setText("Stop server")
+            self.stop_button.setText("Disconnect" if is_ollama else "Stop server")
             self.stop_button.setEnabled(serving and not self.stopping)
         self.open_button.setEnabled(serving and self.ready and not self.stopping)
 
@@ -359,18 +429,32 @@ class Window(QMainWindow):
         self.summary.setText(summary)
 
     def check(self):
-        self.start_job("Checking local setup…", partial(desktop.check, self.model), self.show_result)
+        if self.provider.currentText() == "Ollama":
+            model = self.selected_model() or None
+            host = f"http://127.0.0.1:{self.port.value()}"
+            work = partial(desktop.check_ollama, model, host=host)
+            self.start_job("Checking Ollama…", work, self.show_result)
+        else:
+            self.start_job("Checking local setup…", partial(desktop.check, self.model), self.show_result)
 
     def calibrate(self):
         self.start_job("Calibrating generation speed…", partial(desktop.calibrate, self.model),
                        self.show_result, cancellable=True)
 
     def compare(self):
-        work = partial(desktop.compare, self.model, self.context.value())
-        self.start_job("Benchmarking chat…", work, self.show_benchmark, cancellable=True)
+        if self.provider.currentText() == "Ollama":
+            model = self.selected_model()
+            host = f"http://127.0.0.1:{self.port.value()}"
+            work = partial(desktop.compare_ollama, model, self.context.value(), host=host)
+            self.start_job("Benchmarking Ollama model…", work, self.show_benchmark, cancellable=True)
+        else:
+            work = partial(desktop.compare, self.model, self.context.value())
+            self.start_job("Benchmarking chat…", work, self.show_benchmark, cancellable=True)
 
     def show_benchmark(self, report):
-        self.show_result(("Chat benchmark complete", report["summary"]))
+        title = ("Ollama benchmark complete" if self.provider.currentText() == "Ollama"
+                 else "Chat benchmark complete")
+        self.show_result((title, report["summary"]))
         rows = report["rows"]
         self.results.setRowCount(len(rows))
         for index, row in enumerate(rows):
@@ -387,8 +471,21 @@ class Window(QMainWindow):
 
     def launch(self):
         port = self.port.value()
-        work = partial(desktop.prepare_server, self.model, self.context.value(), port)
-        self.start_job("Preparing server…", work, partial(self.start_server, port))
+        if self.provider.currentText() == "Ollama":
+            model = self.selected_model()
+            self.start_job("Connecting to Ollama…", partial(desktop.prepare_ollama, model, port),
+                           self.connect_ollama)
+        else:
+            work = partial(desktop.prepare_server, self.model, self.context.value(), port)
+            self.start_job("Preparing server…", work, partial(self.start_server, port))
+
+    def connect_ollama(self, plan):
+        self.endpoint = plan["host"]
+        self.external_ready = True
+        self.ready = True
+        self.status.setText("Ollama service connected")
+        self.summary.setText(f"Using {plan['model']} · {self.endpoint} · Ollama owns the server process")
+        self.refresh_controls()
 
     def start_server(self, port, plan):
         self.endpoint = f"http://127.0.0.1:{port}"
@@ -474,6 +571,14 @@ class Window(QMainWindow):
         self.stop_server()
 
     def stop_server(self):
+        if self.provider.currentText() == "Ollama":
+            self.external_ready = False
+            self.ready = False
+            self.endpoint = None
+            self.status.setText("Disconnected from Ollama · the Ollama service remains running")
+            self.summary.clear()
+            self.refresh_controls()
+            return
         self.stopping = True
         self.stop_health()
         self.status.setText("Stopping server…")
@@ -505,7 +610,8 @@ class Window(QMainWindow):
 
     def open_server(self):
         if self.ready:
-            QDesktopServices.openUrl(QUrl(self.endpoint))
+            url = self.endpoint + "/api/tags" if self.provider.currentText() == "Ollama" else self.endpoint
+            QDesktopServices.openUrl(QUrl(url))
 
     def closeEvent(self, event):
         if self.job is not None:
