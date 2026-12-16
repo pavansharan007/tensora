@@ -137,13 +137,9 @@ def optimize(model, server=None, bench=None, threads=None, gpu=True, tokens=32,
     return path, profile
 
 
-def load_profile(model, server=None, directory=None):
-    ident = identity(model, server)
-    path = profile_path(ident, directory)
-    if not path.is_file():
-        return None
-    profile = json.loads(path.read_text(encoding="utf8"))
-    if profile.get("schema") != SCHEMA or profile.get("identity") != ident:
+def _selected_config(profile, ident):
+    if (not isinstance(profile, dict) or profile.get("schema") != SCHEMA
+            or profile.get("identity") != ident):
         return None
     selected = profile.get("selected", {})
     allowed = {"none"} | {d["id"] for d in ident["devices"]}
@@ -152,6 +148,83 @@ def load_profile(model, server=None, directory=None):
             or selected.get("gpu_layers") != (0 if selected.get("device") == "none" else 99)):
         return None
     return selected
+
+
+def _same_model_location(saved, current):
+    saved_model = saved.get("model")
+    current_model = current.get("model")
+    if not isinstance(saved_model, dict) or not isinstance(current_model, dict):
+        return False
+    saved_path = saved_model.get("path")
+    current_path = current_model.get("path")
+    return (isinstance(saved_path, str) and isinstance(current_path, str)
+            and os.path.normcase(os.path.normpath(saved_path))
+            == os.path.normcase(os.path.normpath(current_path)))
+
+
+def _stale_reason(saved, current):
+    if saved.get("schema") != current.get("schema"):
+        return "The saved calibration uses an older profile format."
+    if saved.get("model") != current.get("model"):
+        return "The model file changed since calibration."
+    if saved.get("host") != current.get("host"):
+        return "The hardware fingerprint changed since calibration."
+    if saved.get("server") != current.get("server"):
+        return "The llama-server executable changed since calibration."
+    if saved.get("devices") != current.get("devices"):
+        return "The available compute devices changed since calibration."
+    return "The saved profile format or settings are no longer supported."
+
+
+def profile_diagnostics(model, server=None, directory=None):
+    """Describe whether a saved decode profile applies to the current setup."""
+    ident = identity(model, server)
+    path = profile_path(ident, directory)
+    if path.is_file():
+        try:
+            profile = json.loads(path.read_text(encoding="utf8"))
+        except (OSError, ValueError):
+            return {"state": "unusable", "reason": "The matching profile file could not be read.",
+                    "config": None}
+        if not isinstance(profile, dict):
+            return {"state": "unusable", "reason": "The matching profile has an invalid structure.",
+                    "config": None}
+        selected = _selected_config(profile, ident)
+        if selected:
+            return {"state": "applied", "reason": None, "config": selected}
+        return {"state": "unusable", "reason": "The matching profile contains unsupported settings.",
+                "config": None}
+
+    profile_dir = path.parent
+    stale = []
+    try:
+        for candidate in profile_dir.glob("*.json"):
+            try:
+                profile = json.loads(candidate.read_text(encoding="utf8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(profile, dict):
+                continue
+            saved = profile.get("identity")
+            if not isinstance(saved, dict) or not _same_model_location(saved, ident):
+                continue
+            stale.append((candidate.stat().st_mtime_ns, _stale_reason(saved, ident)))
+    except OSError:
+        return {"state": "unavailable", "reason": "Saved profiles could not be inspected.",
+                "config": None}
+    if stale:
+        _, reason = max(stale)
+        return {"state": "stale", "reason": reason, "config": None}
+    return {"state": "missing", "reason": "No saved profile matches this setup.", "config": None}
+
+
+def load_profile(model, server=None, directory=None):
+    ident = identity(model, server)
+    path = profile_path(ident, directory)
+    if not path.is_file():
+        return None
+    profile = json.loads(path.read_text(encoding="utf8"))
+    return _selected_config(profile, ident)
 
 
 
