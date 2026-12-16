@@ -241,4 +241,16 @@ support depend on llama.cpp. Tensora does not download models.
 For a live adaptive CPU smoke test, set both `TENSORA_TEST_MODEL` and
 `TENSORA_TEST_DRAFT`, then run `python tests/smoke_adaptive.py`.
 
+### macOS and Linux desktop preview
 
+Native macOS and Linux bundles are built by the
+[desktop preview workflow](https://github.com/pavansharan007/tensora/actions/workflows/desktop-preview.yml).
+Download its `tensora-desktop-macos` or `tensora-desktop-linux` artifact from a
+successful workflow run. These are unsigned preview bundles, not stable release
+installers. macOS users can move the extracted app to Applications. Linux users
+can extract the archive and run `./install.sh`; `./uninstall.sh` removes the
+per-user app. Read [the preview notes](packaging/desktop/README.md) before use.
+
+Both bundles still require a separately installed llama.cpp build and a local
+GGUF model. They do not include model files. Linux hosts may need GUI libraries
+provided by their distribution.

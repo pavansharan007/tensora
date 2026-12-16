@@ -500,7 +500,7 @@ class Window(QMainWindow):
         super().closeEvent(event)
 
 
-def run():
+def run(smoke_test=False):
     if sys.platform == "win32":
         import ctypes
 
@@ -525,4 +525,6 @@ def run():
     app.setStyleSheet(STYLE)
     window = Window()
     window.show()
+    if smoke_test:
+        QTimer.singleShot(0, window.close)
     return app.exec()
