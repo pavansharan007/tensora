@@ -2,10 +2,10 @@
 
 ## Unreleased
 
+## 0.8.0
+
 - Add Ollama as a second provider for local model discovery, connection, and repeated chat benchmarks.
 - Keep GGUF inspection, calibration, profiles, and llama.cpp server management specific to the llama.cpp provider.
-
-
 
 ## 0.7.0
 

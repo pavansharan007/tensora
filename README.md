@@ -95,22 +95,20 @@ already installed in Ollama. To import a GGUF into Ollama, use
 ## Option 2: Use Tensora Desktop
 
 Download the build for your system from the
-[Tensora v0.7.0 release](https://github.com/pavansharan007/tensora/releases/tag/v0.7.0):
+[Tensora v0.8.0 release](https://github.com/pavansharan007/tensora/releases/tag/v0.8.0):
 
 | Platform | Download and install |
 | --- | --- |
-| Windows x64 | [Tensora Desktop v0.7.0 installer](https://github.com/pavansharan007/tensora/releases/download/v0.7.0/Tensora-Desktop-0.7.0-Windows-x64-Setup.exe). Run the installer and open Tensora Desktop from the Start menu. |
-| macOS Apple Silicon (arm64) | [Tensora Desktop v0.7.0 ZIP](https://github.com/pavansharan007/tensora/releases/download/v0.7.0/Tensora-Desktop-0.7.0-macOS-arm64.zip). Extract the ZIP and move Tensora Desktop to Applications. |
-| Linux x86_64 | [Tensora Desktop v0.7.0 tar.gz](https://github.com/pavansharan007/tensora/releases/download/v0.7.0/Tensora-Desktop-0.7.0-Linux-x86_64.tar.gz). Extract it, run `./install.sh`, then launch Tensora Desktop from your app menu. |
+| Windows x64 | [Tensora Desktop v0.8.0 installer](https://github.com/pavansharan007/tensora/releases/download/v0.8.0/Tensora-Desktop-0.8.0-Windows-x64-Setup.exe). Run the installer and open Tensora Desktop from the Start menu. |
+| macOS Apple Silicon (arm64) | [Tensora Desktop v0.8.0 ZIP](https://github.com/pavansharan007/tensora/releases/download/v0.8.0/Tensora-Desktop-0.8.0-macOS-arm64.zip). Extract the ZIP and move Tensora Desktop to Applications. |
+| Linux x86_64 | [Tensora Desktop v0.8.0 tar.gz](https://github.com/pavansharan007/tensora/releases/download/v0.8.0/Tensora-Desktop-0.8.0-Linux-x86_64.tar.gz). Extract it, run `./install.sh`, then launch Tensora Desktop from your app menu. |
 
 In the app, choose **llama.cpp** to select a GGUF, check setup, calibrate or
 benchmark, and start a managed local server. Choose **Ollama** to refresh its
 installed-model list, connect to the running service, and benchmark a selected
 model. **Disconnect** only disconnects Tensora; Ollama continues running.
 
-The Ollama Desktop selector is in the current unreleased source; the v0.7.0
-downloads do not include this feature yet. The macOS preview is for Apple
-Silicon and is unsigned and not notarized. The Linux preview targets x86_64 and
+The macOS preview is for Apple Silicon and is unsigned and not notarized. The Linux preview targets x86_64 and
 may need GUI libraries supplied by your distribution. Desktop builds do not
 include model weights. The llama.cpp workflow needs llama.cpp and a local GGUF;
 the Ollama workflow needs Ollama and an installed model.
