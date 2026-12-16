@@ -11,7 +11,7 @@ from .runtime import launch_plan
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="tensora", description="Local GGUF runtime manager")
+    parser = argparse.ArgumentParser(prog="tensora", description="Manage local inference with llama.cpp and Ollama")
     subs = parser.add_subparsers(dest="action", required=True)
     inspect = subs.add_parser("inspect", help="Read GGUF metadata")
     inspect.add_argument("model")
@@ -30,6 +30,19 @@ def main(argv=None):
     benchmark.add_argument("--tokens", type=int, default=128)
     benchmark.add_argument("--repetitions", type=int, default=2)
     benchmark.add_argument("--output", type=Path, help="Save JSON to a new file")
+    ollama = subs.add_parser("ollama", help="Connect to a local Ollama service")
+    ollama_subs = ollama.add_subparsers(dest="ollama_action", required=True)
+    ollama_subs.add_parser("doctor", help="Check Ollama availability and installed models")
+    ollama_subs.add_parser("models", help="List models already installed in Ollama")
+    for ollama_action in ("doctor", "models"):
+        ollama_subs.choices[ollama_action].add_argument("--host", default="http://127.0.0.1:11434")
+    ollama_benchmark = ollama_subs.add_parser("benchmark", help="Measure an installed Ollama model")
+    ollama_benchmark.add_argument("model")
+    ollama_benchmark.add_argument("--host", default="http://127.0.0.1:11434")
+    ollama_benchmark.add_argument("--context", type=int, default=4096)
+    ollama_benchmark.add_argument("--tokens", type=int, default=128)
+    ollama_benchmark.add_argument("--repetitions", type=int, default=2)
+    ollama_benchmark.add_argument("--output", type=Path, help="Save JSON to a new file")
     dev = subs.add_parser("devices", help="List llama.cpp devices")
     dev.add_argument("--server")
     opt = subs.add_parser("optimize", help="Calibrate decode speed or prompt-processing threads")
@@ -80,6 +93,24 @@ def main(argv=None):
                 with args.output.open("x", encoding="utf8") as report:
                     json.dump(result, report, indent=2)
                     report.write("\n")
+        elif args.action == "ollama":
+            from .ollama import OllamaProvider
+            provider = OllamaProvider(args.host)
+            if args.ollama_action == "doctor":
+                result = provider.check()
+            elif args.ollama_action == "models":
+                result = {"models": provider.list_models()}
+            else:
+                if args.output and (args.output.exists() or not args.output.parent.is_dir()):
+                    raise ValueError("--output needs a new file path in an existing directory")
+                result = provider.benchmark(
+                    args.model, context=args.context, tokens=args.tokens,
+                    repetitions=args.repetitions,
+                    progress=lambda message: print(message, file=sys.stderr, flush=True))
+                if args.output:
+                    with args.output.open("x", encoding="utf8") as report:
+                        json.dump(result, report, indent=2)
+                        report.write("\n")
         elif args.action == "devices":
             print(llamacpp.devices(args.server))
             return 0

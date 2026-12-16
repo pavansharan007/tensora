@@ -7,25 +7,19 @@
 
 <h1 align="center">Tensora</h1>
 
-<p align="center"><strong>Run local GGUF models with llama.cpp</strong></p>
+<p align="center"><strong>Run local models with llama.cpp and Ollama</strong></p>
 
-Tensora checks your setup, measures settings on your hardware, and helps you
-launch a local llama.cpp server. Use the command line or the desktop app.
+Tensora checks your local inference setup, measures performance, and helps you
+run models with llama.cpp or connect to an existing Ollama service. Use the
+command line or desktop app.
 
 ## What you need
 
-- A local `.gguf` model file. Tensora does not download models.
-- A llama.cpp build for your operating system with both `llama-server` and
-  `llama-bench` available. Use both executables from the same build.
-- Python 3.10 or later for the CLI. The desktop bundles include their Python
-  runtime.
-
-Check that llama.cpp is available before opening Tensora:
-
-```sh
-llama-server --version
-llama-bench --version
-```
+- For llama.cpp: a local `.gguf` model and a llama.cpp build with `llama-server`
+  and `llama-bench` from the same build. Tensora does not download GGUF files.
+- For Ollama: Ollama installed and running, with a model already installed in
+  Ollama. Tensora does not manage Ollama downloads or model storage.
+- Python 3.10 or later for the CLI. Desktop bundles include their Python runtime.
 
 ### Download llama.cpp
 
@@ -73,11 +67,30 @@ tensora serve "path/to/model.gguf"
 
 Open [http://127.0.0.1:8080](http://127.0.0.1:8080) to use the local chat
 page. OpenAI-compatible clients can use `http://127.0.0.1:8080/v1`. Press
-**Ctrl+C** in the terminal to stop the server.
+**Ctrl+C** in the terminal to stop the llama.cpp server.
+`doctor` checks the GGUF and llama.cpp setup. `optimize` measures a small set of
+settings on your machine and saves the best result for that model. `serve` uses
+the saved profile when available. To skip calibration, run `serve` directly.
 
-`doctor` checks the model and llama.cpp setup. `optimize` measures a small set
-of settings on your machine and saves the best result for that model. `serve`
-uses the saved profile when available. To skip calibration, run `serve` directly.
+### Use an existing Ollama model
+
+Install and run [Ollama](https://ollama.com/download), then install a model in
+Ollama (for example, `ollama pull llama3.2`). Tensora connects to Ollama's local
+service and uses models already installed there; the daemon and model storage
+remain managed by Ollama.
+
+```sh
+tensora ollama doctor
+tensora ollama models
+tensora ollama benchmark llama3.2 --context 4096 --tokens 128 --repetitions 2
+```
+
+Use `--host http://127.0.0.1:11434` if Ollama listens on a different endpoint.
+The benchmark reports Ollama's prompt/decode timing, first-output latency,
+total time, and repeated-run spread. Calibration and llama.cpp launch settings
+remain specific to the llama.cpp provider. Tensora currently works with models
+already installed in Ollama. To import a GGUF into Ollama, use
+[Ollama's import guide](https://docs.ollama.com/import).
 
 ## Option 2: Use Tensora Desktop
 
@@ -90,15 +103,17 @@ Download the build for your system from the
 | macOS Apple Silicon (arm64) | [Tensora Desktop v0.7.0 ZIP](https://github.com/pavansharan007/tensora/releases/download/v0.7.0/Tensora-Desktop-0.7.0-macOS-arm64.zip). Extract the ZIP and move Tensora Desktop to Applications. |
 | Linux x86_64 | [Tensora Desktop v0.7.0 tar.gz](https://github.com/pavansharan007/tensora/releases/download/v0.7.0/Tensora-Desktop-0.7.0-Linux-x86_64.tar.gz). Extract it, run `./install.sh`, then launch Tensora Desktop from your app menu. |
 
-The desktop app walks you through choosing a GGUF, checking llama.cpp,
-calibrating or benchmarking, and starting the local server. Use **Open browser**
-to chat, and **Stop server** when finished.
+In the app, choose **llama.cpp** to select a GGUF, check setup, calibrate or
+benchmark, and start a managed local server. Choose **Ollama** to refresh its
+installed-model list, connect to the running service, and benchmark a selected
+model. **Disconnect** only disconnects Tensora; Ollama continues running.
 
-The macOS preview is for Apple Silicon and is unsigned and not notarized. The
-Linux preview targets x86_64 and may need GUI libraries supplied by your Linux
-distribution. The Windows x64 installer is also provided as a release asset. All
-desktop builds require separately installed llama.cpp and a local GGUF model;
-they do not include model weights.
+The Ollama Desktop selector is in the current unreleased source; the v0.7.0
+downloads do not include this feature yet. The macOS preview is for Apple
+Silicon and is unsigned and not notarized. The Linux preview targets x86_64 and
+may need GUI libraries supplied by your distribution. Desktop builds do not
+include model weights. The llama.cpp workflow needs llama.cpp and a local GGUF;
+the Ollama workflow needs Ollama and an installed model.
 
 ## License
 

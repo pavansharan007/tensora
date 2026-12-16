@@ -1,8 +1,9 @@
-"""Tensora Desktop's Windows-first llama.cpp workflow."""
+"""Tensora Desktop workflows for llama.cpp and Ollama."""
 import socket
 import sys
 
 from . import benchmark, calibration, doctor
+from .ollama import OllamaProvider
 from .gguf import inspect_gguf
 from .runtime import launch_plan
 
@@ -130,6 +131,55 @@ def compare(model, context, progress, cancellation):
                        f"Median of {report['repetitions']} requests; the range column shows run-to-run spread.")
     return {"rows": rows, "summary": summary}
 
+
+
+def ollama_models(host="http://127.0.0.1:11434", progress=None):
+    return OllamaProvider(host).list_models()
+
+
+def check_ollama(model=None, progress=None, host="http://127.0.0.1:11434"):
+    provider = OllamaProvider(host)
+    provider.check()
+    models = provider.list_models()
+    names = [item["name"] for item in models]
+    if model and model not in names:
+        raise ValueError(
+            f"Model '{model}' is not installed in Ollama. Pull it with `ollama pull {model}` first."
+        )
+    detail = f"Ollama ready · {len(names)} installed model(s) · {host}"
+    if model:
+        detail += f" · {model} selected"
+    return "Ollama setup passed", detail
+
+
+def compare_ollama(model, context, progress, cancellation=None, host="http://127.0.0.1:11434"):
+    if not model.strip():
+        raise ValueError("Select or enter a model installed in Ollama.")
+    report = OllamaProvider(host).benchmark(model.strip(), context=context, tokens=64,
+                                            repetitions=2, progress=progress,
+                                            cancellation=cancellation)
+    samples = report["samples"]
+    speeds = [sample["decode_tps"] for sample in samples if sample["decode_tps"] is not None]
+    speed = report["median_decode_tps"]
+    row = (f"Ollama · {model}", f"{speed:.2f}" if speed is not None else "Unavailable", "—",
+           f"{min(speeds):.2f}–{max(speeds):.2f}" if speeds else "Unavailable",
+           f"{report['median_ttft_s']:.2f}", f"{report['median_total_s']:.2f}")
+    summary = ("Ollama's timing fields provide decode speed; first-output and total latency "
+               "include API and model-loading effects. Compare providers only with the same "
+               "model, prompt, context, and warm/cold state.")
+    return {"rows": [row], "summary": summary}
+
+
+def prepare_ollama(model, port=11434, progress=print):
+    host = f"http://127.0.0.1:{port}"
+    provider = OllamaProvider(host)
+    provider.check()
+    names = {item["name"] for item in provider.list_models()}
+    if model not in names:
+        raise ValueError(
+            f"Model '{model}' is not installed in Ollama. Pull it with `ollama pull {model}` first."
+        )
+    return {"provider": "ollama", "host": host, "model": model}
 
 def prepare_server(model, context, port, progress):
     plan = launch_plan(model, context=context, port=port, progress=progress)
