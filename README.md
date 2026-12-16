@@ -96,7 +96,7 @@ Download the build for your system from the
 
 | Platform | Download and install |
 | --- | --- |
-| Windows x64 | [Tensora Desktop v0.5.0 installer](https://github.com/pavansharan007/tensora/releases/tag/v0.5.0). Run the installer and open Tensora Desktop from the Start menu. |
+| Windows x64 | [Tensora Desktop v0.6.0 installer](https://github.com/pavansharan007/tensora/releases/download/v0.6.0/Tensora-Desktop-0.6.0-Windows-x64-Setup.exe). Run the installer and open Tensora Desktop from the Start menu. |
 | macOS Apple Silicon (arm64) | [Tensora Desktop v0.6.0 ZIP](https://github.com/pavansharan007/tensora/releases/download/v0.6.0/Tensora-Desktop-0.6.0-macOS-arm64.zip). Extract the ZIP and move Tensora Desktop to Applications. |
 | Linux x86_64 | [Tensora Desktop v0.6.0 tar.gz](https://github.com/pavansharan007/tensora/releases/download/v0.6.0/Tensora-Desktop-0.6.0-Linux-x86_64.tar.gz). Extract it, run `./install.sh`, then launch Tensora Desktop from your app menu. |
 
@@ -105,10 +105,10 @@ calibrating or benchmarking, and starting the local server. Use **Open browser**
 to chat, and **Stop server** when finished.
 
 The macOS preview is for Apple Silicon and is unsigned and not notarized. The
-Linux preview targets x86_64 and may need GUI libraries supplied by your
-Linux distribution. Windows currently uses the v0.5.0 installer. All desktop
-builds require separately installed llama.cpp and a local GGUF model; they do
-not include model weights.
+Linux preview targets x86_64 and may need GUI libraries supplied by your Linux
+distribution. The Windows x64 installer is also provided as a release asset. All
+desktop builds require separately installed llama.cpp and a local GGUF model;
+they do not include model weights.
 
 ## License
 
