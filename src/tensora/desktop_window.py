@@ -3,8 +3,8 @@ from functools import partial
 from pathlib import Path
 import sys
 
-from PySide6.QtCore import QProcess, QSettings, QThread, QTimer, Qt, QUrl, Signal, Slot
-from PySide6.QtGui import QDesktopServices, QTextCursor
+from PySide6.QtCore import QProcess, QSettings, QSize, QThread, QTimer, Qt, QUrl, Signal, Slot
+from PySide6.QtGui import QDesktopServices, QIcon, QTextCursor
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkProxy, QNetworkRequest
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
@@ -100,8 +100,20 @@ class Window(QMainWindow):
         layout = QVBoxLayout(root)
         layout.setContentsMargins(26, 24, 26, 24)
         layout.setSpacing(14)
-        layout.addWidget(self.label("Tensora Desktop", "title"))
-        layout.addWidget(self.label("Local model setup and performance   /   llama.cpp", "muted"))
+        logo = QIcon(str(Path(__file__).with_name("assets") / "logo-white.svg"))
+        self.setWindowIcon(logo)
+        mark = QLabel()
+        mark.setPixmap(logo.pixmap(QSize(42, 42), self.devicePixelRatioF()))
+
+        heading = QVBoxLayout()
+        heading.setSpacing(2)
+        heading.addWidget(self.label("Tensora Desktop", "title"))
+        heading.addWidget(self.label("Local model setup and performance   /   llama.cpp", "muted"))
+        header = QHBoxLayout()
+        header.setSpacing(12)
+        header.addWidget(mark, alignment=Qt.AlignmentFlag.AlignVCenter)
+        header.addLayout(heading, 1)
+        layout.addLayout(header)
 
         panel = QFrame(objectName="panel")
         model_layout = QVBoxLayout(panel)

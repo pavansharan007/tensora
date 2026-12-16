@@ -35,6 +35,9 @@ tensora = "tensora.cli:main"
 [tool.setuptools.dynamic]
 version = {attr = "tensora.__version__"}
 
+[tool.setuptools.package-data]
+tensora = ["assets/*.svg"]
+
 [tool.setuptools.packages.find]
 where = ["src"]
 
