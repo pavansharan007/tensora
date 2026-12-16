@@ -4,7 +4,7 @@ from pathlib import Path
 import sys
 
 from PySide6.QtCore import QProcess, QSettings, QSize, QThread, QTimer, Qt, QUrl, Signal, Slot
-from PySide6.QtGui import QDesktopServices, QIcon, QTextCursor
+from PySide6.QtGui import QColor, QDesktopServices, QFontDatabase, QIcon, QPalette, QTextCursor
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkProxy, QNetworkRequest
 from PySide6.QtWidgets import (
     QApplication, QFileDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
@@ -17,28 +17,37 @@ from .cancellation import Cancellation, Cancelled
 
 
 STYLE = """
-QMainWindow, QFrame#workspace { background: #11171e; }
-QWidget { color: #e4edf5; font-size: 14px; }
-QLabel#title { font-size: 30px; font-weight: bold; }
-QLabel#muted { color: #a4b4c3; }
-QLabel#status { color: #99e3c9; font-weight: bold; }
-QFrame#panel { background: #19232e; border: 1px solid #334352; border-radius: 10px; }
-QPushButton, QSpinBox, QPlainTextEdit {
-    background: #202d3a; border: 1px solid #405468; border-radius: 5px; padding: 7px;
+QMainWindow, QFrame#workspace { background: #141414; }
+QWidget { color: #f0f0f0; font-size: 14px; }
+QLabel#title { font-size: 28px; font-weight: 600; }
+QLabel#section, QLabel#status { font-size: 14px; font-weight: 600; }
+QLabel#muted { color: #b4b4b4; }
+QFrame#panel { background: #1d1d1d; border: 1px solid #343434; border-radius: 12px; }
+QPushButton, QSpinBox {
+    background: #272727; border: 1px solid #464646; border-radius: 6px;
+    min-height: 20px; padding: 6px 12px;
 }
-QPushButton { padding: 8px 13px; }
-QPushButton:hover { background: #2b3d4d; }
-QPushButton:focus, QSpinBox:focus { border-color: #92dcc2; }
-QPushButton#primary { background: #98e3c6; color: #132920; font-weight: bold; }
-QPushButton#primary:hover { background: #b2efd8; }
+QPushButton:hover { background: #383838; }
+QPushButton:pressed { background: #444444; }
+QPushButton:focus, QSpinBox:focus, QPlainTextEdit:focus, QTableWidget:focus {
+    border-color: #eeeeee;
+}
+QPushButton#primary { background: #f2f2f2; color: #171717; font-weight: 600; }
+QPushButton#primary:hover { background: #ffffff; }
+QPushButton#primary:pressed { background: #d5d5d5; }
+QPushButton#primary:focus { border-color: #777777; }
 QPushButton:disabled, QPushButton#primary:disabled, QSpinBox:disabled {
-    color: #8b9aaa; background: #202a34; border-color: #334352;
+    color: #888888; background: #202020; border-color: #373737;
 }
-QPlainTextEdit, QTableWidget { background: #101820; }
-QHeaderView::section { background: #202d3a; color: #e4edf5; padding: 6px; border: none; }
-QTableWidget { gridline-color: #334352; border: 1px solid #334352; }
-QProgressBar { background: #202d3a; border: 0; border-radius: 2px; }
-QProgressBar::chunk { background: #98e3c6; }
+QPlainTextEdit, QTableWidget {
+    background: #181818; border: 1px solid #343434; border-radius: 8px;
+    selection-color: #141414; selection-background-color: #dddddd;
+}
+QPlainTextEdit { padding: 8px; }
+QHeaderView::section { background: #262626; color: #d5d5d5; padding: 8px; border: none; }
+QTableWidget { gridline-color: #333333; }
+QProgressBar { background: #333333; border: 0; border-radius: 2px; }
+QProgressBar::chunk { background: #e0e0e0; }
 """
 
 
@@ -78,8 +87,8 @@ class Window(QMainWindow):
         self.stopping = False
         self.timed_out = False
         self.setWindowTitle("Tensora Desktop")
-        self.resize(820, 610)
-        self.setMinimumSize(710, 540)
+        self.resize(896, 680)
+        self.setMinimumSize(800, 616)
 
         self.server = QProcess(self)
         self.server.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
@@ -98,17 +107,17 @@ class Window(QMainWindow):
 
         root = QFrame(objectName="workspace")
         layout = QVBoxLayout(root)
-        layout.setContentsMargins(26, 24, 26, 24)
-        layout.setSpacing(14)
+        layout.setContentsMargins(28, 24, 28, 24)
+        layout.setSpacing(16)
         logo = QIcon(str(Path(__file__).with_name("assets") / "logo-white.svg"))
         self.setWindowIcon(logo)
         mark = QLabel()
-        mark.setPixmap(logo.pixmap(QSize(42, 42), self.devicePixelRatioF()))
+        mark.setPixmap(logo.pixmap(QSize(40, 40), self.devicePixelRatioF()))
 
         heading = QVBoxLayout()
         heading.setSpacing(2)
         heading.addWidget(self.label("Tensora Desktop", "title"))
-        heading.addWidget(self.label("Local model setup and performance   /   llama.cpp", "muted"))
+        heading.addWidget(self.label("Local GGUF models with llama.cpp", "muted"))
         header = QHBoxLayout()
         header.setSpacing(12)
         header.addWidget(mark, alignment=Qt.AlignmentFlag.AlignVCenter)
@@ -117,9 +126,12 @@ class Window(QMainWindow):
 
         panel = QFrame(objectName="panel")
         model_layout = QVBoxLayout(panel)
-        model_layout.setContentsMargins(16, 13, 16, 13)
+        model_layout.setContentsMargins(16, 16, 16, 16)
+        model_layout.setSpacing(8)
+        model_layout.addWidget(self.label("Model", "section"))
         picker = QHBoxLayout()
-        self.model_name = self.label("No model selected")
+        picker.setSpacing(8)
+        self.model_name = self.label("No GGUF selected")
         self.model_name.setWordWrap(True)
         self.choose = self.button("Choose GGUF…", self.select_model)
         picker.addWidget(self.model_name, 1)
@@ -127,6 +139,7 @@ class Window(QMainWindow):
         model_layout.addLayout(picker)
 
         settings = QHBoxLayout()
+        settings.setSpacing(8)
         self.context = QSpinBox(minimum=512, maximum=262144, singleStep=512, value=8192)
         self.port = QSpinBox(minimum=1024, maximum=65535, value=8080)
         context_label = self.label("&Context tokens", "muted")
@@ -135,7 +148,7 @@ class Window(QMainWindow):
         port_label.setBuddy(self.port)
         settings.addWidget(context_label)
         settings.addWidget(self.context)
-        settings.addSpacing(18)
+        settings.addSpacing(16)
         settings.addWidget(port_label)
         settings.addWidget(self.port)
         settings.addStretch()
@@ -143,6 +156,7 @@ class Window(QMainWindow):
         layout.addWidget(panel)
 
         actions = QHBoxLayout()
+        actions.setSpacing(24)
         self.check_button = self.button("Check setup", self.check)
         self.calibrate_button = self.button("Calibrate", self.calibrate)
         self.benchmark_button = self.button("Benchmark chat", self.compare)
@@ -150,23 +164,34 @@ class Window(QMainWindow):
         self.start_button.setObjectName("primary")
         self.stop_button = self.button("Stop server", self.stop_work)
         self.open_button = self.button("Open browser", self.open_server)
-        for button in (
-            self.check_button, self.calibrate_button, self.benchmark_button,
-            self.start_button, self.stop_button, self.open_button,
+        for title, buttons in (
+            ("Measure", (self.check_button, self.calibrate_button, self.benchmark_button)),
+            ("Local server", (self.start_button, self.stop_button, self.open_button)),
         ):
-            actions.addWidget(button)
-        actions.addStretch()
+            group = QVBoxLayout()
+            group.setSpacing(8)
+            group.addWidget(self.label(title, "section"))
+            controls = QHBoxLayout()
+            controls.setSpacing(8)
+            for button in buttons:
+                controls.addWidget(button)
+            controls.addStretch()
+            group.addLayout(controls)
+            actions.addLayout(group, 1)
         layout.addLayout(actions)
 
-        self.status = self.label("Choose a local GGUF to get started.", "status")
+        self.status = self.label("Choose a GGUF to check setup or start a server", "status")
         self.status.setWordWrap(True)
         self.summary = self.label("")
         self.summary.setWordWrap(True)
         self.summary.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        layout.addWidget(self.status)
-        layout.addWidget(self.summary)
+        feedback = QVBoxLayout()
+        feedback.setSpacing(4)
+        feedback.addWidget(self.status)
+        feedback.addWidget(self.summary)
+        layout.addLayout(feedback)
         self.progress_bar = QProgressBar(minimum=0, maximum=0, textVisible=False)
-        self.progress_bar.setFixedHeight(5)
+        self.progress_bar.setFixedHeight(4)
         self.progress_bar.hide()
         layout.addWidget(self.progress_bar)
 
@@ -177,9 +202,10 @@ class Window(QMainWindow):
         self.results.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.results.hide()
         layout.addWidget(self.results)
-        layout.addWidget(self.label("Activity", "muted"))
+        layout.addWidget(self.label("Activity", "section"))
         self.activity = QPlainTextEdit(readOnly=True)
         self.activity.setAccessibleName("Activity log")
+        self.activity.setFont(QFontDatabase.systemFont(QFontDatabase.SystemFont.FixedFont))
         self.activity.document().setMaximumBlockCount(500)
         layout.addWidget(self.activity, 1)
         self.setCentralWidget(root)
@@ -443,6 +469,19 @@ class Window(QMainWindow):
 def run():
     app = QApplication(sys.argv[:1])
     app.setStyle("Fusion")
+    palette = app.palette()
+    for role, color in (
+        (QPalette.ColorRole.Window, "#141414"),
+        (QPalette.ColorRole.WindowText, "#f0f0f0"),
+        (QPalette.ColorRole.Base, "#181818"),
+        (QPalette.ColorRole.Text, "#f0f0f0"),
+        (QPalette.ColorRole.Button, "#272727"),
+        (QPalette.ColorRole.ButtonText, "#f0f0f0"),
+        (QPalette.ColorRole.Highlight, "#dddddd"),
+        (QPalette.ColorRole.HighlightedText, "#141414"),
+    ):
+        palette.setColor(role, QColor(color))
+    app.setPalette(palette)
     app.setStyleSheet(STYLE)
     window = Window()
     window.show()
