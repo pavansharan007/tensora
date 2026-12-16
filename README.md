@@ -244,7 +244,7 @@ For a live adaptive CPU smoke test, set both `TENSORA_TEST_MODEL` and
 ### macOS and Linux desktop preview
 
 Native macOS and Linux bundles are built by the
-[desktop preview workflow](https://github.com/pavansharan007/tensora/actions/workflows/desktop-preview.yml).
+[desktop preview workflow](https://github.com/pavansharan007/tensora/actions/workflows/ci.yml).
 Download its `tensora-desktop-macos` or `tensora-desktop-linux` artifact from a
 successful workflow run. These are unsigned preview bundles, not stable release
 installers. macOS users can move the extracted app to Applications. Linux users
